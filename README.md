@@ -9,7 +9,7 @@ SQL checks · Data contracts · Key-level reconciliation<br>
 <p align="center">
   <a href="https://github.com/pugyy/dw-harness/actions/workflows/tests.yml"><img alt="Build and tests" src="https://github.com/pugyy/dw-harness/actions/workflows/tests.yml/badge.svg?branch=main"></a>
   <a href="pyproject.toml"><img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&amp;logoColor=white"></a>
-  <a href="CHANGELOG.md"><img alt="Version 3.0.0" src="https://img.shields.io/badge/dw--harness-3.0.0-047b70"></a>
+  <a href="https://pypi.org/project/dw-harness/"><img alt="PyPI version" src="https://img.shields.io/pypi/v/dw-harness?color=047b70&amp;logo=pypi&amp;logoColor=white"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-425466"></a>
 </p>
 
@@ -41,7 +41,17 @@ dw-harness 用于 **MaxCompute → StarRocks** 数仓交付。你可以在 Claud
 
 ### 两分钟跑通
 
-准备好 Python 3.9 或更高版本。已有 V3 源码时跳过前两行。JSON、CSV、SQLite 和报告使用 Python 标准库，无需模型或数据库账号。
+使用 Python 3.9 或更高版本。以下两种方式任选一种，演示无需模型或数据库账号。
+
+**从 [PyPI](https://pypi.org/project/dw-harness/) 安装 CLI**
+
+```sh
+python -m pip install --upgrade dw-harness
+dw demo --out orders-review
+dw demo --case swap --out orders-swap
+```
+
+**直接从源码运行**。已有 V3 源码时跳过前两行。JSON、CSV、SQLite 和报告只用 Python 标准库。
 
 ```sh
 git clone https://github.com/pugyy/dw-harness.git
@@ -127,7 +137,17 @@ The bundled example swaps the amounts on orders A and B. The shop total remains 
 
 ### Try it offline
 
-Use Python 3.9 or later. Skip the first two lines if you already have a 3.0.0 checkout. The bundled runner needs no pip packages, model access or database credentials for the example.
+Use Python 3.9 or later. Choose one of the following paths. Neither demo needs model access or database credentials.
+
+**Install the CLI from [PyPI](https://pypi.org/project/dw-harness/)**
+
+```sh
+python -m pip install --upgrade dw-harness
+dw demo --out orders-review
+dw demo --case swap --out orders-swap
+```
+
+**Run from source** with the bundled standard-library runner. Skip the first two lines if you already have a 3.0.0 checkout.
 
 ```sh
 git clone https://github.com/pugyy/dw-harness.git

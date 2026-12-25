@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "dw-harness"
 version = "3.0.0"
 description = "Review warehouse SQL changes with table contracts, data quality checks and key-level reconciliation in Claude Code or CI."
-readme = "README.md"
+readme = "docs/pypi.md"
 requires-python = ">=3.9"
 license = "MIT"
 license-files = ["LICENSE"]

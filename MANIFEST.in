@@ -1,4 +1,4 @@
-include CHANGELOG.md SECURITY.md CONTRIBUTING.md
+include README.md CHANGELOG.md SECURITY.md CONTRIBUTING.md
 include src/icon.png src/scaffold/dw.gitignore
 recursive-include src/skills *.md *.json
 recursive-include src/scaffold *.md *.json
