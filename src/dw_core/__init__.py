@@ -5,7 +5,7 @@ deep SQL parsing, database clients) degrade gracefully and are reported as
 "unavailable" instead of raising.
 """
 
-__version__ = "2.0.1"
+__version__ = "3.0.0"
 
-EVIDENCE_SCHEMA = "dw-evidence/2"
+EVIDENCE_SCHEMA = "dw-evidence/3"
 CONTRACT_SCHEMA = "dw-contract/2"

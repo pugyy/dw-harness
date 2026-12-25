@@ -7,6 +7,8 @@ argument-hint: "[表名] [分区日期]"
 allowed-tools: Read, Write, Edit, Bash(dw lint:*)
 ---
 
+本版本命令入口为 `python "${CLAUDE_SKILL_DIR}/../../runner/dw.py"`。下文的 `dw` 均为这个入口的简写。
+
 # Step 3: ETL 开发
 
 ## 执行流程

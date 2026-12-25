@@ -1,86 +1,78 @@
-# 端到端验收
+# 端到端验收 · Verification guide
 
-## 离线部分（无凭据可复现，CI 已覆盖）
+这些命令从 V3 源码目录开始。演示使用合成数据，不需要接入业务数据库。
 
-```bash
-python scripts/run_demo.py       # 等价 dw demo
+## 1. 金额互换与离线报告
+
+```sh
+python plugins/dw-harness/runner/dw.py demo --out orders-clean
+python plugins/dw-harness/runner/dw.py demo --case swap --out orders-swap
 ```
 
-日分区订单表 `db_a.dws_trade_order_di` 走完整链路：MaxCompute DDL/INSERT →
-SR DDL → 契约 → DDL/回填预演 → DQC → 键级对账 → 影响面 → 报告。
-20 个用例含反例 a–f + 证据伪造拒绝（见 README）。报告落 `examples/demo/report/report.{json,md}`。
+| 目录 | `mart.orders` | `ads.daily_gmv` | 预期退出码 |
+|---|---|---|---:|
+| `orders-clean` | 3 个键匹配 | 2 个键匹配 | 0 |
+| `orders-swap` | 合计 34.50 元不变，2 个金额值出错 | 2 个键仍匹配 | 1 |
 
-## 真实环境部分（本仓库无凭据，未执行 —— 精确复现步骤如下）
+打开 `orders-swap/.claude/dw/check_report.html`。下面是反例的真实输出。HTML 自包含，可离线查找表名和规则。
 
-### 1. MaxCompute 只读对账
+![两笔错账与相同的总额](review.png)
 
-```bash
-pip install "dw-harness[odps]"
-export DW_HARNESS_ODPS_ACCESS_ID=...        # 只读身份
-export DW_HARNESS_ODPS_ACCESS_KEY=...
-export DW_HARNESS_ODPS_PROJECT=...
-export DW_HARNESS_ODPS_ENDPOINT=https://odps.xxx.api.aliyun.com
-cat > recon.json <<'EOF'
-{"table": "db_a.dws_trade_order_di",
- "left":  {"adapter": "maxcompute", "table": "db_a.dws_trade_order_di", "partition": "20261115"},
- "right": {"adapter": "file", "path": "examples/demo/csv/old.csv", "partition": "20261115"},
- "keys": ["order_no"],
- "metrics": [{"column": "net_amount", "abs_tol": "0", "rel_tol": "0",
-              "unit_left": "fen", "unit_right": "fen"}]}
-EOF
-dw reconcile --spec recon.json --save-evidence \
-  --contract contracts/contract.json \
-  --sql insert_[表].sql --ddl ddl_[表].sql
-dw check --table db_a.dws_trade_order_di --env offline --partition 20261115 \
-  --sql insert_[表].sql --contract contracts/contract.json \
-  --ddl ddl_[表].sql --reconcile-spec recon.json \
-  --out-md .claude/dw/check_report.md --out-json .claude/dw/check_report.json
+## 2. 完整验收与证据复核
+
+安装本地 CLI 后，进入上一步生成的正常样例。以下为 PowerShell 示例。
+
+```powershell
+python -m pip install .
+Set-Location orders-clean
+dw run --plan
+$env:DW_HARNESS_EVIDENCE_KEY = (dw evidence keygen)
+dw run
+dw run --verify-only
+dw impact --table mart.orders --depth 3
 ```
 
-> strict 模式的证据信任边界（防伪造）：生产与校验需持有同一个
-> `DW_HARNESS_EVIDENCE_KEY`（本地 export 同一 key 即闭环；CI 用 secret）。
-> 未配 key 时 strict 对任何证据判 untrusted —— 用 `--mode local` 或配 key。
+在 Bash 中使用 `cd orders-clean` 和 `export DW_HARNESS_EVIDENCE_KEY="$(dw evidence keygen)"`。两次验收均应返回 0。
 
-预期：连接成功时预检+键级比较输出；无权限/超时 → UNVERIFIED + 原因。
-查询为参数绑定（分区值），表名走标识符白名单。
+只在演示目录中为 `insert_orders.sql` 加一行 SQL 注释，再运行 `dw run --verify-only`。预期该表变为 `UNVERIFIED`，命令返回 2。重新运行 `dw run` 后应恢复。严格流程需要同一个密钥，CI 不应每个作业临时生成不同密钥。
 
-### 2. StarRocks 只读对账
+## 3. 构建和回归
 
-```bash
-pip install "dw-harness[sr]"
-export DW_HARNESS_SR_HOST=... DW_HARNESS_SR_PORT=9030
-export DW_HARNESS_SR_USER=readonly DW_HARNESS_SR_PASSWORD=... DW_HARNESS_SR_DATABASE=db_a
-# spec 里 "adapter": "starrocks"，其余同上
+回到源码根目录，在独立环境执行。
+
+```sh
+python -m pip install -e ".[test,deep,sr,odps]"
+python scripts/build.py --check
+python -m unittest discover -s tests -t . -v
+python scripts/run_demo.py
+dw doctor --mode cli
+dw mcp --selftest
 ```
 
-### 3. Claude Code 真机验证（受信环境）
+`scripts/run_demo.py` 保留旧版 20 个正反例，输出到 `examples/demo/report`。驱动测试用真实 Python 库与受控的离线响应，不消耗真实集群资源。安装包检查见[发布手册](publishing.md)。
 
-```bash
-npm install -g @anthropic-ai/claude-code && claude   # 登录
-cd /tmp/probe && dw init --target . --python python  # 或直接用插件：
-claude --plugin-dir /path/to/dw-harness/plugins/dw-harness
+## 4. Claude Code 集成
+
+```sh
+claude plugin validate .
+claude plugin validate ./plugins/dw-harness
+python scripts/check_plugin_live.py ./plugins/dw-harness
+dw doctor --mode plugin --plugin-dir ./plugins/dw-harness
 ```
 
-逐项验证并记录版本与输出：
+启动测试在临时项目里使用 `--init-only`，检查插件加载和 SessionStart 脚本退出状态。它不进行模型调用。需要账号的完整验证在可信 Linux 环境中执行 `python scripts/check_plugin_live.py ./plugins/dw-harness --with-model`。它使用临时假命令验证写后反馈与危险操作拒绝，模型调用可能产生费用。
 
-1. 确认 PATH 上的 `python` 为 3.9+，运行 `python scripts/check_plugin_live.py ./plugins/dw-harness` 验证实际启动。
-2. **写后反馈**：让 Claude 写 `bad_star.sql`（内容 `SELECT t.* FROM db.t`）→
-   预期 PostToolUse 反馈 no-select-star 并自动修正
-3. **拒绝**：让 Claude 跑 `odpscmd -e 'DROP TABLE db.t'` → 预期 PreToolUse deny
-4. **会话注入**：新会话首条消息前看到 `[dw-harness] 会话状态卡`；
-   `/compact` 后 PostCompact 只落盘（`.claude/dw/last_compact.json`）不注入
-5. **权限故障**：把 settings 里 python 改成不存在的解释器 → 预期守卫 fail-closed
-   deny 而非放行；`dw doctor` 报 hook-scripts problem
-6. 验证通过后写标记：
+`dw doctor --strict` 还要求实际 CLI 版本满足要求并有当前版本的操作员记录。实际验证后方可生成 `.claude/dw/wiring_verified.json`，字段为 `tool_version`、`mode`、`startup`、`write_feedback`、`guard_deny`。版本必须与工具一致，模式为 `plugin` 或 `template`，三个结果均需为布尔真。该文件记录人工验收，不能替代现场验证。
 
-```bash
-echo '{"verified_at": "<ts>", "claude_version": "<version>",
-       "checked": ["plugin-load", "post-feedback", "deny", "session-inject"]}' \
-  > .claude/dw/wiring_verified.json
-```
+## 5. 真实环境验收
 
-`dw doctor` 的 app-wiring-verified 检查随即转绿。
+1. 在隔离项目准备两个可独立核对的已知分区，记录预期业务键数、金额和作业标识。先用 CSV 或只读 SQLite 回放。
+2. 安装需要的驱动并按[配置](configuration.md)设置只读凭据。预览 `dw run --plan`，核对环境、分区与行数上限。
+3. 经授权后执行 `dw run --allow-db`。校验元数据、分区过滤、精度、NULL 与真实返回行数。用预置反例检查差异计数与缺分区行为。查询超时或达到读取上限不能放行。
+4. 在没有数据库访问权限但具有相同证据密钥和输入的环境中执行 `dw run --verify-only`。保留执行时间、工具版本、驱动版本和平台结论，避免共享原始日志或敏感数据。
 
-### 4. 插件评测（可选）
+## English
 
-受信环境：`claude plugin eval dw-harness`（workflow: plugin-validate.yml）。
+Run the two demo commands above. The swapped amounts must return exit 1 with two differences, even though the shop totals agree. In the clean example, use one temporary signing key, run `dw run` and `dw run --verify-only`, change one SQL file, and verify again. Expect exit 2 until the comparison is regenerated.
+
+Manifest validation, SessionStart, account-backed tool use and live adapters are separate checks. The default plugin probe runs without a model. Only use `--with-model` in a trusted environment, with an authorized account and an isolated test project. Verify actual warehouse behavior against known read-only partitions.

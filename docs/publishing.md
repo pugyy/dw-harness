@@ -1,77 +1,30 @@
-# Publishing dw-harness
+# 发布检查 · Release checklist
 
-This repository is set up for PyPI Trusted Publishing. The workflow builds an sdist and wheel, runs `twine check`, then publishes with OIDC. No API token is stored in the repository.
+Updating the default branch updates the GitHub source and Marketplace manifests. The repository has a separate PyPI publishing workflow. Publishing a GitHub Release or manually dispatching `publish.yml` can upload packages to PyPI. Only perform that step for an authorized package release.
 
-`dw-harness` 2.0.0 is published: <https://pypi.org/project/dw-harness/>.
+## 1. Validate the source
 
-The GitHub Release assets are the same files published to PyPI; verify them against the PyPI JSON metadata or `sha256sum` on the downloaded files. The wheel also carries `dw_core/data/template` so `dw init` works from a wheel without a separate checkout; that template includes its own `.claude/dw_core`, which is why the wheel contains two copies. This is intentional for the 2.0 line; a 2.0.1 packaging cleanup can move the template to one top-level data directory.
+Use an isolated Python 3.9+ environment in a clean worktree. Match `pyproject.toml`, `src/dw_core/__init__.py`, both generated manifests and the current changelog section. Run the checks in [CONTRIBUTING](../CONTRIBUTING.md). Inspect the [support matrix](support-matrix.md) for checks requiring real credentials.
 
-## One-time setup on PyPI
+## 2. Build and install outside the checkout
 
-Create a pending publisher at <https://pypi.org/manage/account/publishing/> with:
-
-| Field | Value |
-|---|---|
-| PyPI project name | `dw-harness` |
-| Owner | `pugyy` |
-| Repository | `dw-harness` |
-| Workflow name | `publish.yml` |
-| Environment | leave empty |
-
-The first successful publish claims the project name. After that, the same publisher is used for later releases.
-
-## Publish a release
-
-1. Merge the release commit to `main`.
-2. Create a GitHub Release (for example `v2.0.0`) and publish it.
-3. `.github/workflows/publish.yml` builds `dist/` and publishes both the sdist and wheel.
-4. Verify:
-
-```bash
-pip index versions dw-harness
-python -m pip install "dw-harness[yaml,deep]"
-dw --version
-```
-
-You can also run the workflow manually from **Actions → Publish to PyPI → Run workflow**; it builds and publishes the current `main`.
-
-## TestPyPI
-
-To rehearse, add a second pending publisher for TestPyPI and a separate workflow input or job with:
-
-```yaml
-uses: pypa/gh-action-pypi-publish@release/v1
-with:
-  repository-url: https://test.pypi.org/legacy/
-```
-
-Install from TestPyPI with the extra index:
-
-```bash
-pip install --index-url https://test.pypi.org/simple/ \
-  --extra-index-url https://pypi.org/simple/ "dw-harness[yaml,deep]"
-```
-
-## Token fallback
-
-If OIDC is not available, create a PyPI API token and upload manually:
-
-```bash
+```sh
 python -m pip install build twine
 python -m build
 python -m twine check dist/*
-TWINE_USERNAME=__token__ TWINE_PASSWORD=... python -m twine upload dist/*
+python scripts/check_wheel_install.py dist/dw_harness-3.0.0-py3-none-any.whl
 ```
 
-Never commit the token. If you use the token path in CI, store it as a repository secret and pass it only to the upload step.
+Use the actual wheel name on the last line. In PowerShell use `python -m twine check (Get-ChildItem dist -File).FullName` when wildcard expansion is unavailable. Inspect the archive lists. The wheel must ship one core, the dialect packs, hook configuration, standalone launcher and template resources. The source distribution includes the inputs needed to regenerate the template.
 
-## Published
+The smoke test creates a disposable environment, installs the wheel without an index, initializes a project, checks MCP, runs a signed review and verifies that swapped values fail. Real service checks follow the [verification guide](e2e-demo.md).
 
-`dw-harness` 2.0.1 is published on PyPI (sdist and wheel). For later versions:
+## 3. Review and release
 
-- bump `version` in `pyproject.toml` and add the matching `CHANGELOG.md` entry;
-- publish a GitHub Release, or run the workflow manually;
-- update README/docs only if the install command, extras or compatibility change;
-- keep the source/Git install path as a fallback for unreleased commits.
+Review only the intended staged files. Confirm the GitHub Actions result for the exact commit. Test the Marketplace installation in a separate Claude Code profile. Keep customer exports, runtime evidence, session state, personal settings, API tokens and locally built packages out of Git.
 
-Do not change the version in `pyproject.toml` for a publish-only change; bump it when the package contents change.
+PyPI Trusted Publishing is configured in `.github/workflows/publish.yml` with OIDC permission scoped to the publish job. The publisher must match owner `pugyy`, repository `dw-harness` and workflow `publish.yml`. Verify the project and version at the destination after an authorized release. No credentials belong in source control.
+
+## 中文
+
+推送 GitHub 后先确认默认分支、Marketplace 清单、双语首页和 Actions 对应提交。发布 PyPI 是独立操作。创建并发布 GitHub Release 或手动运行 `publish.yml` 可能触发上传。正式发布前，应完成源代码检查、安装包隔离安装、插件实测和适用的真实环境验证。

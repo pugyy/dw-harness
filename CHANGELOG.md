@@ -1,5 +1,26 @@
 # Changelog
 
+## 3.0.0 (2026-12-25) — Warehouse change review · 数仓变更验收
+
+### Highlights
+
+- One `dw.json` manifest connects SQL, DDL, contract checks, executable quality assertions and key-level comparison. `dw run --plan` previews scope. `--changed --base-ref` includes managed downstream tables.
+- `dw run` produces JSON, Markdown and a self-contained HTML review. `--verify-only` checks the recorded comparison without issuing database queries. The new `dw demo` ships with a reproducible two-table example and a swapped-amount counterexample.
+- Decimal comparisons use disk-backed temporary indexes. Full discrepancy counts are independent of sample limits. Truncation, missing references and invalid inputs remain visible. The CSV and database paths share contract quality rules.
+- Plugin and template installs bundle the runner. A read-only MCP tool previews project scope. Python 3.9+ remains supported. The test suite includes **205 tests** with optional dependency checks.
+
+### Upgrade notes
+
+- Regenerate evidence. Version 3 records are scoped to a table, environment, partition and mode. Legacy v2 evidence cannot satisfy a v3 review. Keep signed and unsigned runs separate.
+- `dw run` returns 2 for incomplete verification in both modes. Legacy `dw check --mode local` keeps its advisory exit behavior. Run the original fixture suite with `python scripts/run_demo.py`.
+- JSON and optional YAML contracts retain `dw-contract/2`. Configuration v3 rejects unknown rule names. Existing v2 project settings remain readable. [Migration guide](docs/upgrade-from-v2.md)
+
+### 中文摘要
+
+- 新增 `dw run` 作为项目验收入口，按表或 Git 变更选择范围，展示受影响下游。离线 HTML、Markdown 和 JSON 共用一次检查结果。
+- 检查写入目标、字段位置和分区，按业务键比较金额，完整统计差异。缺少基准、证据过期和超限结果均可定位。
+- 插件和模板自带 Python 入口。保留八步流程、旧命令和 Python 3.9+ 支持。升级后须重新生成 V3 证据，详见[升级指南](docs/upgrade-from-v2.md)。
+
 ## 2.0.1 (2026-11-18) — PyPI packaging refresh
 
 - Refresh the README embedded in the PyPI project page; remove the pre-release

@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "dw-harness key-level comparison",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["left", "right", "keys", "metrics"],
+  "$defs": {
+    "text": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"},
+    "name": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*){0,2}$"},
+    "list": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+    "positive": {"type": "integer", "minimum": 1},
+    "side": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "adapter": {"enum": ["file", "sqlite", "maxcompute", "starrocks"], "default": "file"},
+        "table": {"$ref": "#/$defs/name"},
+        "path": {"$ref": "#/$defs/text"},
+        "partition_column": {"$ref": "#/$defs/name"},
+        "partition": {"$ref": "#/$defs/text"},
+        "partition_name": {"$ref": "#/$defs/text"},
+        "environment": {"$ref": "#/$defs/text"}
+      },
+      "dependentRequired": {"partition_column": ["partition"]},
+      "allOf": [
+        {
+          "if": {"properties": {"adapter": {"const": "file"}}},
+          "then": {"required": ["path"], "properties": {"table": false}},
+          "else": {"required": ["table", "partition"]}
+        },
+        {
+          "if": {"properties": {"adapter": {"enum": ["file", "sqlite"]}}},
+          "then": {"required": ["path"]},
+          "else": {"properties": {"path": false}}
+        },
+        {
+          "if": {"required": ["partition_name"]},
+          "then": {"required": ["adapter"], "properties": {"adapter": {"const": "starrocks"}}}
+        }
+      ]
+    },
+    "tolerance": {
+      "oneOf": [
+        {"type": "number", "minimum": 0},
+        {"type": "string", "pattern": "^(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$"}
+      ]
+    },
+    "unit": {"enum": ["fen", "cent", "yuan", "qian_yuan", "thousand", "million"]},
+    "currency": {"enum": ["CNY", "USD", "EUR", "JPY", "GBP", "HKD"]},
+    "metric": {
+      "type": "object",
+      "required": ["column"],
+      "additionalProperties": false,
+      "properties": {
+        "column": {"$ref": "#/$defs/text"},
+        "unit_left": {"$ref": "#/$defs/unit"},
+        "unit_right": {"$ref": "#/$defs/unit"},
+        "currency_left": {"$ref": "#/$defs/currency"},
+        "currency_right": {"$ref": "#/$defs/currency"},
+        "abs_tol": {"$ref": "#/$defs/tolerance", "description": "Absolute tolerance in the left unit"},
+        "rel_tol": {"$ref": "#/$defs/tolerance", "description": "Unitless fraction"}
+      },
+      "dependentRequired": {
+        "unit_left": ["unit_right"], "unit_right": ["unit_left"],
+        "currency_left": ["currency_right"], "currency_right": ["currency_left"]
+      }
+    }
+  },
+  "properties": {
+    "$schema": {"type": "string"},
+    "table": {"$ref": "#/$defs/name", "description": "Required when saving evidence and for dw run"},
+    "left": {"$ref": "#/$defs/side"},
+    "right": {"$ref": "#/$defs/side"},
+    "keys": {"$ref": "#/$defs/list", "minItems": 1, "uniqueItems": true},
+    "metrics": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/metric"}},
+    "sample_rows": {"$ref": "#/$defs/positive"},
+    "max_rows": {"$ref": "#/$defs/positive"},
+    "query_timeout_seconds": {"$ref": "#/$defs/positive"},
+    "bindings": {
+      "description": "For standalone dw reconcile only. Use dw.json in managed runs.",
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "sql": {"$ref": "#/$defs/list"}, "ddl": {"$ref": "#/$defs/list"},
+        "contract": {"$ref": "#/$defs/text"}, "baseline": {"$ref": "#/$defs/text"}
+      }
+    }
+  }
+}

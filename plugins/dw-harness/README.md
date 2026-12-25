@@ -1,22 +1,16 @@
-# dw-harness plugin
+# dw-harness
 
-Hooks resolve Python 3.9+ as `python` on PATH. Activate the intended Python
-environment before launching Claude Code. The copy template also accepts a
-custom interpreter via `dw init --python`.
+Review warehouse changes in Claude Code with /dw-harness:dw-run.
+The plugin bundles its own Python CLI and requires python 3.9+ on PATH.
+No pip installation is needed for JSON contracts or CSV comparisons.
 
-Hooks: PreToolUse guards (fail-closed: onFailure block + in-script deny
-fallback), PostToolUse SQL write-after feedback, SessionStart state card,
-PostCompact local capture, SessionEnd handoff. Out-of-band SQL changes are
-covered by `dw lint --changed` in CI instead of a file watcher.
-Skills: the 8-step workflow plus bootstrap / contract / check / next / review
-/ backfill and an auto-loaded SQL reference. Agents: dw-explorer,
-sql-validator, data-quality-checker, data-comparator (model: inherit; plugin
-agents ignore permissionMode by design).
+Load this checkout with claude --plugin-dir ./plugins/dw-harness.
+Or use /plugin marketplace add pugyy/dw-harness followed by
+/plugin install dw-harness@dw-harness in Claude Code.
+Start with /dw-harness:dw-bootstrap for project rules. In a terminal, try
+python "<plugin-root>/runner/dw.py" demo --out orders-review
+and open orders-review/.claude/dw/check_report.html.
 
-The bundled stdio MCP server (mcp/server.py) is deliberately NOT registered:
-dw-harness MCP stays off until you opt in (see docs/mcp.md; template installs
-use `dw init --mcp`).
-
-Project-side files (AGENTS.md, rules, harness.json, contracts) are generated
-by the `dw-bootstrap` skill / `dw init` — they are intentionally NOT shipped
-by the plugin. Requires Claude Code >= 2.1.295 for hook onFailure.
+Use dw run --plan before a full review. Database connections require explicit
+opt-in. A strict run needs DW_HARNESS_EVIDENCE_KEY. Local mode is for preview.
+Install the optional MCP server via init --mcp. Claude Code >= 2.1.295.

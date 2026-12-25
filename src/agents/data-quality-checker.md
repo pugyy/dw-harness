@@ -6,7 +6,8 @@ description: >
 tools: Read, Grep, Glob, Bash
 model: inherit
 maxTurns: 25
-skills: dw-sql-reference
+skills:
+  - dw-harness:dw-sql-reference
 ---
 
 你是数据质量检查专家，执行 23 项标准自测。
@@ -21,7 +22,7 @@ skills: dw-sql-reference
 ## 纪律
 
 - 阈值以契约 `quality`/`sla` 为准；无数据权限的项标 UNVERIFIED，不许当 PASS
-- 可确定性化的项转 DQC：`dw dqc gen`
+- 有导出时执行 `dw dqc run --contract <文件> --csv <文件> --partition <日期>`，按契约补齐 `--as-of` 和 `--reference-rows`。已有清单时先看 `dw run --plan`。区分实际运行结果、规则定义和人工判断。
 - 输出：PASS/FAIL/UNVERIFIED 计数 + 未通过项明细（≤40 行）
 
 ## 输出格式

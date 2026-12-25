@@ -1,48 +1,31 @@
-# 支持矩阵
+# 支持矩阵 · Support matrix
 
-## Python / 平台
+本页区分实现、可重现的离线验证和外部环境验收。版本范围是项目要求，当前支持情况还需结合实际测试记录。
 
-| 项 | 支持 | 备注 |
+| 能力 | V3 范围 | 验证边界 |
 |---|---|---|
-| Python | 3.9 – 3.13 | CI 矩阵跑 3.9（下限）与 3.13（较新受支持版） |
-| 平台 | Linux / Windows / macOS | hook 同时匹配 Bash 与 PowerShell（Windows 无 Git Bash 时） |
-| 核心依赖 | 无（纯标准库） | CLI、hooks、规则引擎、文件对账、验收全链路 |
-| 可选能力 | `pip install "dw-harness[yaml,deep,odps,sr]"` | YAML 契约 / sqlglot 深检 / MaxCompute / StarRocks |
+| Python | 3.9+，核心零运行依赖 | 开发套件通过 `.[test]` 安装。CI 配置覆盖 3.9、3.13、3.14 和 Linux、Windows、macOS |
+| Claude Code | 最低 2.1.295。插件与模板两种形态 | CLI 清单和启动检查可独立运行。真实模型写入反馈与工具拒绝单独测试 |
+| 契约与规则 | JSON、可选 YAML、物理 DDL 比对、基线差异、迁移决定 | 仅支持本项目声明的契约字段与约定。复杂类型和动态 SQL 可能需要手工复核 |
+| SQL | MaxCompute、StarRocks，另有 Hive、Spark 规则 | 标准库扫描与可选 SQLGlot 解析。MaxCompute 深检使用 Hive 近似方言。实际可执行性需要引擎验证 |
+| CSV / SQLite | UTF-8 CSV、关闭后的只读 SQLite 快照 | 单分区、复合业务键、十进制数值、全行断言。SQLite 使用简单表名 |
+| MaxCompute | 可选 PyODPS，检查分区并按键读取 | 离线验证参数传递与驱动调用。真实权限、资源组、分区元数据和作业超时需在目标环境验证 |
+| StarRocks | 可选 PyMySQL，单列等值分区 | 离线验证驱动调用。不同版本的分区名、元数据和连接策略需现场确认 |
+| 本地血缘 | 仓内 SQL 和契约来源，多跳路径、循环去重 | 动态表名、外部调度任务、视图、宏和跨仓依赖可能遗漏 |
+| DataWorks | 可选组织自建 HTTPS 血缘代理 | 需要匹配代理接口并实测。默认不开启 |
+| MCP | 本地 stdio，6 个只读工具 | 握手、工具清单和调用可用 `dw mcp --selftest` 检查。默认不注册 |
+| 运行证据 | V3，默认 72 小时，HMAC 和输入摘要 | 依赖密钥管理与可信执行环境。无法证明导出数据的原始作业身份 |
 
-## SQL 方言 × 规则
+## 能力安装 · Extras
 
-| 规则 | odps | hive | spark | starrocks | kind |
-|---|---|---|---|---|---|
-| no-select-star（含 t.*、DISTINCT t.*、子查询内） | error | error | error | error | policy |
-| insert-requires-partition | error | error | error | **warn**（引擎允许省分区） | policy |
-| dml-requires-where | error | error | error | error | engine |
-| partition-name（禁 `dt`） | error | error | error | error | policy |
-| money-decimal（禁 DOUBLE） | error | error | error | error | policy |
-| money-precision（<20,4 提醒） | warn | warn | warn | warn | policy |
-| spark-create-format | — | — | warn | — | engine |
-| hive-create-format | — | warn | — | — | engine |
-| sr-table-key / sr-distributed-by | — | — | — | warn | engine |
-| sql-parse / sql-deep-parse（解析不了显式标记） | 全部 | 全部 | 全部 | 全部 | engine |
+在源码根目录按需选择。插件的可选依赖应安装到 Hook 实际使用的 Python 中。
 
-误报防护已测试：`COUNT(*)`、`count( * )`、字符串字面量里的伪关键字、
-`price * 2` 算术、`(a+b)*2`、子查询带 WHERE 的 DELETE。
+```sh
+python -m pip install ".[yaml,deep]"
+python -m pip install ".[odps,sr]"
+python -m pip install ".[test]"
+```
 
-## Claude Code 版本
+**English** · Python 3.9+ runs the standard library core, offline CSV and closed SQLite snapshots. Install optional extras in the interpreter used by the relevant hook or CLI. SQLGlot uses Hive as an approximation for MaxCompute. A passing offline suite covers adapter behavior with isolated inputs. Authentication, warehouse metadata, scheduling, account-backed Claude Code actions and platform CI each require independent verification.
 
-| 能力 | 最低版本 |
-|---|---|
-| **整体声明最低版本（含 hook `onFailure` fail-closed）** | **2.1.295** |
-| AGENTS.md 原生读取（CLAUDE.md 优先） | 2.1.277 |
-| hook `onFailure: block` fail-closed | 2.1.295，覆盖解释器无法启动的情况 |
-
-声明依据：v2 实际使用的特性 + 官方文档版本标注；`dw doctor` 会做版本相关自检。
-
-## 数据库 / 元数据
-
-| 适配器 | 状态 | 凭据 |
-|---|---|---|
-| 文件（CSV fixtures，离线演示全链路） | ✅ 已测试 | — |
-| MaxCompute（pyodps） | 存在性用表 API；取数用 DBAPI 参数绑定，已覆盖 SDK 接口测试，真实实例待验 | 环境变量，只读身份 |
-| StarRocks（pymysql，参数绑定 + 标识符白名单） | 代码就绪，未连真实实例；分区存在性走 SHOW PARTITIONS 匹配分区名，可显式设置 partition_name | 环境变量，只读身份 |
-| MaxCompute 分区元数据（PyODPS 表 API） | 代码就绪，真机待验 | 同上 |
-| DataWorks 血缘 | 可选，仅 https 公网（拒绝环回/内网/保留地址） | 环境变量 |
+[验收步骤 · Verification](e2e-demo.md) · [安全说明 · Security](../SECURITY.md)

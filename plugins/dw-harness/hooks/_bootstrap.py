@@ -10,6 +10,7 @@ falling back to a walk-up search. Policy hooks fail closed: any internal
 error becomes a deny with the reason attached, so a broken guard never
 silently allows.
 """
+
 from __future__ import annotations
 
 import json
@@ -17,11 +18,14 @@ import os
 import sys
 from pathlib import Path
 
+for stream in (sys.stdin, sys.stdout, sys.stderr):
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8")
+
 INSTALL_ROOT = Path(__file__).resolve().parent.parent
 for candidate in (INSTALL_ROOT, INSTALL_ROOT.parent):
     if (candidate / "dw_core").is_dir():
-        if str(candidate) not in sys.path:
-            sys.path.insert(0, str(candidate))
+        sys.path.insert(0, str(candidate))
         break
 
 
@@ -31,9 +35,9 @@ def read_payload() -> dict:
         return {}
     try:
         data = json.loads(raw)
-        return data if isinstance(data, dict) else {"raw": raw}
+        return data if isinstance(data, dict) else {"invalid": True}
     except json.JSONDecodeError:
-        return {"raw": raw}
+        return {"invalid": True}
 
 
 def project_root() -> Path:
@@ -42,7 +46,7 @@ def project_root() -> Path:
         return Path(env).resolve()
     cur = Path(os.getcwd()).resolve()
     for candidate in (cur, *cur.parents):
-        if (candidate / ".claude" / "dw").is_dir() or (candidate / ".git").exists():
+        if any((candidate / p).exists() for p in (".claude/dw", "dw.json", ".git")):
             return candidate
     return cur
 
@@ -50,6 +54,7 @@ def project_root() -> Path:
 def emit_pretool_decision(decision: str, reasons) -> None:
     """deny / ask / allow via the documented PreToolUse JSON contract."""
     import json as _json
+
     payload = {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
@@ -62,6 +67,7 @@ def emit_pretool_decision(decision: str, reasons) -> None:
 
 def emit_additional_context(event_name: str, text: str) -> None:
     import json as _json
+
     payload = {
         "hookSpecificOutput": {
             "hookEventName": event_name,
@@ -73,5 +79,6 @@ def emit_additional_context(event_name: str, text: str) -> None:
 
 def selftest(name: str) -> int:
     import dw_core
+
     print(f"ok {name} dw_core={dw_core.__version__}")
     return 0

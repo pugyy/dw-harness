@@ -4,8 +4,10 @@ description: >
   Step 2/8 数仓技术设计：OneData 建模、表名粒度/主键/分区设计、
   字段类型约束沉淀到表契约。适用于需求分析完成后进入建模阶段。
 argument-hint: "[表名或主题]"
-allowed-tools: Read, Grep, Glob, Write, Bash(dw contract:*)
+allowed-tools: Read, Grep, Glob, Write, Bash(dw contract validate:*), Bash(dw contract diff:*)
 ---
+
+本版本命令入口为 `python "${CLAUDE_SKILL_DIR}/../../runner/dw.py"`。下文的 `dw` 均为这个入口的简写。
 
 # Step 2: 技术设计
 

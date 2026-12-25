@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """PreToolUse adapter: guard database commands on Bash and PowerShell."""
+
 from __future__ import annotations
 
 import sys
@@ -13,15 +14,17 @@ def main() -> int:
         return selftest("guard_shell")
     payload = read_payload()
     tool = str(payload.get("tool_name") or "")
-    tool_input = payload.get("tool_input") or {}
-    command = str(tool_input.get("command") or payload.get("raw") or "")
     if tool and tool not in ("Bash", "PowerShell"):
         return 0
-    if not command.strip():
+    tool_input = payload.get("tool_input")
+    command = tool_input.get("command") if isinstance(tool_input, dict) else None
+    if not isinstance(command, str) or not command.strip():
+        emit_pretool_decision("deny", ["dw-harness: invalid shell tool payload"])
         return 0
     try:
         from dw_core.config import HarnessConfig
         from dw_core.guard import GuardEngine
+
         config = HarnessConfig.load(root=project_root())
         engine = GuardEngine(config)
         cwd = Path(payload["cwd"]) if payload.get("cwd") else Path.cwd()
@@ -34,8 +37,9 @@ def main() -> int:
             return 0
         return 0
     except Exception as exc:  # fail closed for policy hooks
-        emit_pretool_decision("deny", [f"dw-harness guard error (fail-closed): "
-                                      f"{type(exc).__name__}: {exc}"])
+        emit_pretool_decision(
+            "deny", [f"dw-harness guard error (fail-closed): {type(exc).__name__}: {exc}"]
+        )
         return 0
 
 

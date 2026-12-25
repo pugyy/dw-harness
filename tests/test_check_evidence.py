@@ -1,4 +1,5 @@
 """dw check four-state acceptance and evidence freshness per spec 15/16."""
+
 from __future__ import annotations
 
 import json
@@ -7,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from dw_core.check import CheckItem, CheckReport
-from dw_core.evidence import build_evidence, save_evidence, text_digest, verify_evidence
+from dw_core.evidence import build_evidence, save_evidence, verify_evidence
 
 
 class EvidenceTests(unittest.TestCase):
@@ -30,8 +31,7 @@ class EvidenceTests(unittest.TestCase):
 
 class CheckReportTests(unittest.TestCase):
     def _report(self, items, mode="strict"):
-        report = CheckReport(table="db.t", environment="dev", partition="20260101",
-                             mode=mode)
+        report = CheckReport(table="db.t", environment="dev", partition="20260101", mode=mode)
         report.items.extend(CheckItem(*item) for item in items)
         return report
 
@@ -69,6 +69,7 @@ class RunChecksTests(unittest.TestCase):
     def test_unmanaged_table_unverified(self):
         from dw_core.check import run_checks
         from dw_core.config import HarnessConfig
+
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             config = HarnessConfig(data={}, root=root, path=None)
@@ -81,17 +82,29 @@ class RunChecksTests(unittest.TestCase):
     def test_unit_change_fails_without_decision(self):
         from dw_core.check import run_checks
         from dw_core.config import HarnessConfig
-        good = json.loads((Path(__file__).parents[1] / "examples" / "demo" / "contract.json").read_text(encoding="utf-8"))
-        changed = json.loads((Path(__file__).parents[1] / "examples" / "demo" / "contract_changed.json").read_text(encoding="utf-8"))
+
+        good = json.loads(
+            (Path(__file__).parents[1] / "examples" / "demo" / "contract.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        changed = json.loads(
+            (Path(__file__).parents[1] / "examples" / "demo" / "contract_changed.json").read_text(
+                encoding="utf-8"
+            )
+        )
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "contracts").mkdir()
             (root / "contracts" / "contract.json").write_text(json.dumps(changed), encoding="utf-8")
             (root / "baseline.json").write_text(json.dumps(good), encoding="utf-8")
             config = HarnessConfig(data={}, root=root, path=None)
-            report = run_checks(config, "db_a.dws_trade_order_di",
-                                contract_path=root / "contracts" / "contract.json",
-                                baseline=root / "baseline.json")
+            report = run_checks(
+                config,
+                "db_a.dws_trade_order_di",
+                contract_path=root / "contracts" / "contract.json",
+                baseline=root / "baseline.json",
+            )
             diff_item = next(i for i in report.items if i.name == "contract-diff")
             self.assertEqual(diff_item.status, "fail")
             self.assertIn("migration decision", diff_item.reason)

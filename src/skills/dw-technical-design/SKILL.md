@@ -4,7 +4,7 @@ description: >
   Step 2/8 数仓技术设计：OneData 建模、表名粒度/主键/分区设计、
   字段类型约束沉淀到表契约。适用于需求分析完成后进入建模阶段。
 argument-hint: "[表名或主题]"
-allowed-tools: Read, Grep, Glob, Write, Bash(dw contract:*)
+allowed-tools: Read, Grep, Glob, Write, Bash(dw contract validate:*), Bash(dw contract diff:*)
 ---
 
 # Step 2: 技术设计

@@ -20,7 +20,8 @@ allowed-tools: Read, Grep, Glob, Bash(dw lint:*), Bash(dw check:*)
 
 ## 执行要点
 
-- 阈值以契约 `quality` 为准（不是拍脑袋）
+- 阈值以契约 `quality` 与 `sla` 为准。示例阈值不能替代真实约定。
+- 对已有 CSV 运行 `dw dqc run --contract <契约> --csv <文件> --partition <分区>`，按契约补充 `--as-of` 和 `--reference-rows`。只对实际执行的检查给结论。
 - 能确定性化的项（空值/重复/量级波动）优先转成 DQC 规则：`dw dqc gen`
 - 无数据权限的项标注 UNVERIFIED，不得当 PASS 汇报
 

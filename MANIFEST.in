@@ -1,9 +1,17 @@
-graft template
-graft tests
-graft docs
-graft examples
-graft contracts
+include CHANGELOG.md SECURITY.md CONTRIBUTING.md
+include src/icon.png src/scaffold/dw.gitignore
+recursive-include src/skills *.md *.json
+recursive-include src/scaffold *.md *.json
+recursive-include src/agents *.md
+recursive-include src/hooks *.py
+recursive-include src/runner *.py
+recursive-include src/output-styles *.md
+recursive-include scripts *.py
+recursive-include mcp *.py
+recursive-include tests *.py
+recursive-include docs *.md
+include docs/review.png
+recursive-include examples/demo *.md *.json *.csv *.sql *.py
+recursive-include contracts/schema *.json
 prune examples/demo/report
-prune .mimosa
-prune template/.claude/dw_core
-global-exclude __pycache__ *.py[cod] *.bak-* .DS_Store
+global-exclude __pycache__ *.py[cod] *.bak-* .DS_Store .publish.lock check_report.* guard_log.jsonl

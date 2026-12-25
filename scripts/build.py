@@ -4,12 +4,11 @@
 Both distribution forms are generated artifacts; `build --check` (CI) fails
 on drift so the two can never silently diverge from the single source.
 """
+
 from __future__ import annotations
 
 import argparse
 import json
-import shutil
-import sys
 import tempfile
 from pathlib import Path
 from typing import Dict, List
@@ -19,8 +18,6 @@ SRC = REPO / "src"
 PLUGIN = REPO / "plugins" / "dw-harness"
 TEMPLATE = REPO / "template"
 MARKETPLACE = REPO / ".claude-plugin" / "marketplace.json"
-
-SKIP_COPY = {"__pycache__", "*.pyc", ".DS_Store"}
 
 TEXT_SUFFIXES = {".py", ".md", ".json", ".tmpl", ".yml", ".yaml", ".txt", ".ps1", ".sh"}
 
@@ -33,7 +30,7 @@ def version() -> str:
 
 
 def hook_config() -> Dict:
-    return json.loads((SRC / "hooks.config.json").read_text(encoding="utf-8"))
+    return json.loads((SRC / "dw_core/data/hooks.json").read_text(encoding="utf-8"))
 
 
 def _write_bytes_deterministic(path: Path, data: bytes) -> None:
@@ -55,7 +52,9 @@ def copy_tree(src: Path, dst: Path) -> None:
     for item in sorted(src.rglob("*")):
         if any(part == "__pycache__" for part in item.parts):
             continue
-        if item.suffix == ".pyc":
+        if item.is_symlink():
+            raise ValueError(f"source symlinks cannot be packaged: {item}")
+        if item.is_file() and item.suffix.lower() not in TEXT_SUFFIXES and item.name != ".gitignore":
             continue
         rel = item.relative_to(src)
         target = dst / rel
@@ -66,10 +65,12 @@ def copy_tree(src: Path, dst: Path) -> None:
 
 
 def plugin_hook_entry(event: str, block: Dict) -> Dict:
-    hook = {"type": "command",
-            "command": "python",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/" + block["script"]],
-            "timeout": block.get("timeout", 30)}
+    hook = {
+        "type": "command",
+        "command": "python",
+        "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/" + block["script"]],
+        "timeout": block.get("timeout", 30),
+    }
     if "onFailure" in block:
         hook["onFailure"] = block["onFailure"]
     entry = {"matcher": block["matcher"]} if block.get("matcher") else {}
@@ -78,10 +79,12 @@ def plugin_hook_entry(event: str, block: Dict) -> Dict:
 
 
 def template_hook_entry(block: Dict) -> Dict:
-    hook = {"type": "command",
-            "command": "python",
-            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/" + block["script"]],
-            "timeout": block.get("timeout", 30)}
+    hook = {
+        "type": "command",
+        "command": "python",
+        "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/" + block["script"]],
+        "timeout": block.get("timeout", 30),
+    }
     if "onFailure" in block:
         hook["onFailure"] = block["onFailure"]
     entry = {"matcher": block["matcher"]} if block.get("matcher") else {}
@@ -95,29 +98,48 @@ def write_json(path: Path, data: Dict) -> None:
         fh.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
-PLUGIN_README = """# dw-harness plugin
+PLUGIN_README = """# dw-harness
 
-Hooks resolve Python 3.9+ as `python` on PATH. Activate the intended Python
-environment before launching Claude Code. The copy template also accepts a
-custom interpreter via `dw init --python`.
+Review warehouse changes in Claude Code with /dw-harness:dw-run.
+The plugin bundles its own Python CLI and requires python 3.9+ on PATH.
+No pip installation is needed for JSON contracts or CSV comparisons.
 
-Hooks: PreToolUse guards (fail-closed: onFailure block + in-script deny
-fallback), PostToolUse SQL write-after feedback, SessionStart state card,
-PostCompact local capture, SessionEnd handoff. Out-of-band SQL changes are
-covered by `dw lint --changed` in CI instead of a file watcher.
-Skills: the 8-step workflow plus bootstrap / contract / check / next / review
-/ backfill and an auto-loaded SQL reference. Agents: dw-explorer,
-sql-validator, data-quality-checker, data-comparator (model: inherit; plugin
-agents ignore permissionMode by design).
+Load this checkout with claude --plugin-dir ./plugins/dw-harness.
+Or use /plugin marketplace add pugyy/dw-harness followed by
+/plugin install dw-harness@dw-harness in Claude Code.
+Start with /dw-harness:dw-bootstrap for project rules. In a terminal, try
+python "<plugin-root>/runner/dw.py" demo --out orders-review
+and open orders-review/.claude/dw/check_report.html.
 
-The bundled stdio MCP server (mcp/server.py) is deliberately NOT registered:
-dw-harness MCP stays off until you opt in (see docs/mcp.md; template installs
-use `dw init --mcp`).
-
-Project-side files (AGENTS.md, rules, harness.json, contracts) are generated
-by the `dw-bootstrap` skill / `dw init` — they are intentionally NOT shipped
-by the plugin. Requires Claude Code >= 2.1.295 for hook onFailure.
+Use dw run --plan before a full review. Database connections require explicit
+opt-in. A strict run needs DW_HARNESS_EVIDENCE_KEY. Local mode is for preview.
+Install the optional MCP server via init --mcp. Claude Code >= 2.1.295.
 """
+
+
+def copy_skills(target: Path, *, plugin: bool) -> None:
+    copy_tree(SRC / "skills", target)
+    for path in target.glob("*/SKILL.md"):
+        text = path.read_text(encoding="utf-8")
+        if not plugin:
+            text = text.replace("agent: dw-harness:", "agent: ")
+        if "dw " in text and path.parent.name != "dw-bootstrap":
+            idx = text.index("\n---\n", 4) + len("\n---\n")
+            note = (
+                '\n本版本命令入口为 `python "${CLAUDE_SKILL_DIR}/../../runner/dw.py"`。'
+                "下文的 `dw` 均为这个入口的简写。\n"
+            )
+            text = text[:idx] + note + text[idx:]
+        _write_bytes_deterministic(path, text.encode("utf-8"))
+
+
+def copy_agents(target: Path, *, plugin: bool):
+    copy_tree(SRC / "agents", target)
+    if not plugin:
+        for path in target.glob("*.md"):
+            text = path.read_text(encoding="utf-8")
+            text = text.replace("  - dw-harness:dw-sql-reference", "  - dw-sql-reference")
+            _write_bytes_deterministic(path, text.encode("utf-8"))
 
 
 def build(target_root: Path) -> List[str]:
@@ -125,41 +147,52 @@ def build(target_root: Path) -> List[str]:
     actions: List[str] = []
     ver = version()
     cfg = hook_config()
+    if f'version = "{ver}"' not in (REPO / "pyproject.toml").read_text(encoding="utf-8").splitlines():
+        raise SystemExit("pyproject.toml and dw_core versions differ")
 
     plugin = target_root / "plugins" / "dw-harness"
-    if plugin.exists():
-        shutil.rmtree(plugin)
-    (plugin / ".claude-plugin").mkdir(parents=True)
-    write_json(plugin / ".claude-plugin" / "plugin.json", {
-        "name": "dw-harness",
-        "version": ver,
-        "description": "Data warehouse AI engineering layer: guards, contracts, "
-                       "reconciliation and the 8-step workflow for MaxCompute -> StarRocks.",
-        "author": {"name": "pugyy"},
-    })
-    hooks_json = {event: [plugin_hook_entry(event, b) for b in blocks]
-                  for event, blocks in cfg["hooks"].items()}
+    (plugin / ".claude-plugin").mkdir(parents=True, exist_ok=True)
+    write_json(
+        plugin / ".claude-plugin" / "plugin.json",
+        {
+            "name": "dw-harness",
+            "version": ver,
+            "description": "Review warehouse changes with SQL guards, contracts, "
+            "reconciliation and the 8-step workflow for MaxCompute -> StarRocks.",
+            "author": {"name": "pugyy"},
+            "license": "MIT",
+            "homepage": "https://github.com/pugyy/dw-harness",
+            "repository": "https://github.com/pugyy/dw-harness",
+            "keywords": ["data-engineering", "sql", "data-contracts", "reconciliation", "data-quality"],
+        },
+    )
+    _copy_deterministic(SRC / "icon.png", plugin / ".claude-plugin" / "icon.png")
+    hooks_json = {
+        event: [plugin_hook_entry(event, b) for b in blocks] for event, blocks in cfg["hooks"].items()
+    }
     write_json(plugin / "hooks" / "hooks.json", {"hooks": hooks_json})
     copy_tree(SRC / "hooks", plugin / "hooks")
     copy_tree(SRC / "dw_core", plugin / "dw_core")  # includes data/dialects packs
-    copy_tree(SRC / "skills", plugin / "skills")
-    copy_tree(SRC / "agents", plugin / "agents")
+    copy_skills(plugin / "skills", plugin=True)
+    copy_tree(SRC / "runner", plugin / "runner")
+    copy_agents(plugin / "agents", plugin=True)
     copy_tree(SRC / "output-styles", plugin / "output-styles")
     copy_tree(REPO / "mcp", plugin / "mcp")
-    _write_bytes_deterministic(plugin / "README.md",
-                               PLUGIN_README.replace("\r\n", "\n").encode("utf-8"))
+    _write_bytes_deterministic(plugin / "README.md", PLUGIN_README.replace("\r\n", "\n").encode("utf-8"))
     actions.append("plugins/dw-harness rebuilt")
 
     template = target_root / "template"
-    if template.exists():
-        shutil.rmtree(template)
-    settings = {"hooks": {event: [template_hook_entry(b) for b in blocks]
-                          for event, blocks in cfg["hooks"].items()}}
+    settings = {
+        "hooks": {
+            event: [template_hook_entry(b) for b in blocks] for event, blocks in cfg["hooks"].items()
+        }
+    }
     write_json(template / ".claude" / "settings.json", settings)
     copy_tree(SRC / "hooks", template / ".claude" / "hooks")
     copy_tree(SRC / "dw_core", template / ".claude" / "dw_core")  # includes data/dialects
-    copy_tree(SRC / "skills", template / ".claude" / "skills")
-    copy_tree(SRC / "agents", template / ".claude" / "agents")
+    copy_skills(template / ".claude" / "skills", plugin=False)
+    copy_tree(SRC / "runner", template / ".claude" / "runner")
+    copy_agents(template / ".claude" / "agents", plugin=False)
     copy_tree(SRC / "output-styles", template / ".claude" / "output-styles")
     scaffold = SRC / "scaffold"
     _copy_deterministic(scaffold / "CLAUDE.md", template / "CLAUDE.md")
@@ -167,31 +200,56 @@ def build(target_root: Path) -> List[str]:
     copy_tree(scaffold / "rules", template / ".claude" / "rules")
     (template / ".claude" / "dw").mkdir(parents=True, exist_ok=True)
     _copy_deterministic(scaffold / "harness.json", template / ".claude" / "dw" / "harness.json")
-    _copy_deterministic(scaffold / "state.json", template / ".claude" / "dw" / "state.json")
+    _copy_deterministic(
+        scaffold / "state.example.json", template / ".claude" / "dw" / "state.example.json"
+    )
     _copy_deterministic(scaffold / "v1_hashes.json", template / ".claude" / "dw" / "v1_hashes.json")
-    _copy_deterministic(scaffold / "policy_exceptions.json",
-                        template / ".claude" / "dw" / "policy_exceptions.json")
+    _copy_deterministic(
+        scaffold / "policy_exceptions.json", template / ".claude" / "dw" / "policy_exceptions.json"
+    )
     (template / ".claude" / "dw" / "mcp").mkdir(parents=True, exist_ok=True)
-    _copy_deterministic(REPO / "mcp" / "server.py",
-                        template / ".claude" / "dw" / "mcp" / "server.py")
+    _copy_deterministic(REPO / "mcp" / "server.py", template / ".claude" / "dw" / "mcp" / "server.py")
     (template / "contracts").mkdir(parents=True, exist_ok=True)
-    _copy_deterministic(scaffold / "contract.example.json",
-                        template / "contracts" / "contract.example.json")
+    _copy_deterministic(
+        scaffold / "contract.example.json", template / "contracts" / "contract.example.json"
+    )
+    _copy_deterministic(scaffold / "dw.gitignore", template / ".claude/dw/.gitignore")
+    # Minimal bootstrap resources. Never copy the plugin itself into the target.
+    copy_tree(scaffold / "rules", plugin / "scaffold/.claude/rules")
+    for rel in (
+        "CLAUDE.md",
+        "AGENTS.md",
+        ".claude/hooks/_bootstrap.py",
+        ".claude/hooks/statusline.py",
+        "contracts/contract.example.json",
+        ".claude/dw/mcp/server.py",
+        ".claude/dw/.gitignore",
+        ".claude/dw/harness.json",
+        ".claude/dw/policy_exceptions.json",
+        ".claude/dw/state.example.json",
+        ".claude/dw/v1_hashes.json",
+    ):
+        _copy_deterministic(template / rel, plugin / "scaffold" / rel)
     actions.append("template/ rebuilt (copy-mode install, original command names)")
 
-    write_json(target_root / ".claude-plugin" / "marketplace.json", {
-        "name": "dw-harness",
-        "description": "Warehouse change checks for MaxCompute and StarRocks.",
-        "owner": {"name": "pugyy"},
-        "plugins": [{
+    write_json(
+        target_root / ".claude-plugin" / "marketplace.json",
+        {
             "name": "dw-harness",
-            "source": "./plugins/dw-harness",
-            "description": "Data warehouse AI engineering layer (guards, contracts, "
-                           "reconciliation, 8-step workflow)",
-            "version": ver,
-            "category": "data",
-        }],
-    })
+            "description": "Warehouse change checks for MaxCompute and StarRocks.",
+            "owner": {"name": "pugyy"},
+            "plugins": [
+                {
+                    "name": "dw-harness",
+                    "source": "./plugins/dw-harness",
+                    "description": "Warehouse change review (SQL guards, contracts, "
+                    "reconciliation, 8-step workflow)",
+                    "version": ver,
+                    "category": "data",
+                }
+            ],
+        },
+    )
     actions.append("marketplace.json written")
     return actions
 
@@ -200,8 +258,11 @@ def trees_equal(a: Path, b: Path) -> List[str]:
     diffs: List[str] = []
 
     def files(root: Path):
-        return {p.relative_to(root).as_posix(): p for p in root.rglob("*")
-                if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"}
+        return {
+            p.relative_to(root).as_posix(): p
+            for p in root.rglob("*")
+            if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"
+        }
 
     sa, sb = files(a), files(b)
     for key in sorted(set(sa) | set(sb)):
@@ -216,8 +277,9 @@ def trees_equal(a: Path, b: Path) -> List[str]:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="build")
-    parser.add_argument("--check", action="store_true",
-                        help="verify committed artifacts match src/ (CI drift gate)")
+    parser.add_argument(
+        "--check", action="store_true", help="verify committed artifacts match src/ (CI drift gate)"
+    )
     args = parser.parse_args(argv)
     if not args.check:
         for action in build(REPO):

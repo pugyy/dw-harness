@@ -1,8 +1,18 @@
 {
   "name": "dw-harness",
-  "version": "2.0.1",
-  "description": "Data warehouse AI engineering layer: guards, contracts, reconciliation and the 8-step workflow for MaxCompute -> StarRocks.",
+  "version": "3.0.0",
+  "description": "Review warehouse changes with SQL guards, contracts, reconciliation and the 8-step workflow for MaxCompute -> StarRocks.",
   "author": {
     "name": "pugyy"
-  }
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/pugyy/dw-harness",
+  "repository": "https://github.com/pugyy/dw-harness",
+  "keywords": [
+    "data-engineering",
+    "sql",
+    "data-contracts",
+    "reconciliation",
+    "data-quality"
+  ]
 }

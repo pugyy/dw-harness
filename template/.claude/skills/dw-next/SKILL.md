@@ -1,10 +1,12 @@
 ---
 name: dw-next
 description: >
-  从已验证的交付物推断八步流程进度并给出下一步。适用于会话开始、
+  从项目交付物推断八步流程进度并给出下一步。适用于会话开始、
   compact 之后、或不确定当前做到哪一步时。
 allowed-tools: Read, Glob, Bash(dw next:*)
 ---
+
+本版本命令入口为 `python "${CLAUDE_SKILL_DIR}/../../runner/dw.py"`。下文的 `dw` 均为这个入口的简写。
 
 # dw-next：进度推断
 
@@ -12,7 +14,7 @@ allowed-tools: Read, Glob, Bash(dw next:*)
 dw next
 ```
 
-进度不看会话记忆，只看文件证据：
+优先呈现上次运行的模式、阻塞项和复核命令。上次结果仅为历史快照。文件名用于推断进度，不能替代验收。
 
 | Step | 交付物判定 |
 |---|---|
@@ -31,4 +33,4 @@ dw next
 - 下一步（第一个缺交付物的步骤）+ 该步命令
 - `.claude/dw/state.json` 里的当前表/版本/约束（SessionStart 注入的同一来源）
 
-规则：说"做完了"不算，文件在才算。
+规则：说"做完了"不算，严格验收以本次命令结果为准。

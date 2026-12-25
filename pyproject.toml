@@ -1,14 +1,15 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "dw-harness"
-version = "2.0.1"
-description = "Data warehouse AI engineering layer: SQL guards, table contracts, key-level reconciliation and the 8-step workflow (MaxCompute -> StarRocks)."
+version = "3.0.0"
+description = "Review warehouse SQL changes with table contracts, data quality checks and key-level reconciliation in Claude Code or CI."
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "pugyy" }]
 keywords = [
   "data-warehouse",
@@ -29,7 +30,6 @@ keywords = [
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",
-  "License :: OSI Approved :: MIT License",
   "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.9",
@@ -37,6 +37,7 @@ classifiers = [
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Topic :: Database",
   "Topic :: Software Development :: Quality Assurance",
 ]
@@ -52,9 +53,9 @@ Changelog = "https://github.com/pugyy/dw-harness/blob/main/CHANGELOG.md"
 [project.optional-dependencies]
 yaml = ["PyYAML>=5.4"]
 deep = ["sqlglot>=20.0"]
-odps = ["pyodps>=0.11"]
+odps = ["pyodps>=0.13.3.1"]
 sr = ["pymysql>=1.0"]
-test = ["PyYAML>=5.4"]
+test = ["PyYAML>=6", "jsonschema>=4.18"]
 
 [project.scripts]
 dw = "dw_core.cli:main"
@@ -64,4 +65,11 @@ where = ["src"]
 include = ["dw_core*"]
 
 [tool.setuptools.package-data]
-dw_core = ["py.typed", "data/dialects/*.json"]
+dw_core = ["data/hooks.json", "data/dialects/*.json"]
+
+[tool.ruff]
+target-version = "py39"
+line-length = 105
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B006", "B007", "B023", "B904"]

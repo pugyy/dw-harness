@@ -1,5 +1,6 @@
 """Rule engine coverage per spec item 6: identifiers, strings, comments,
 statement layers, SELECT * variants, COUNT(*), partition and DECIMAL rules."""
+
 from __future__ import annotations
 
 import unittest
@@ -21,7 +22,9 @@ def rules_of(result):
 
 class ScannerTests(unittest.TestCase):
     def test_multiline_statement_line_numbers(self):
-        sql = "-- header\nINSERT OVERWRITE TABLE t PARTITION (dt='x')\nSELECT a\nFROM b;\nSELECT c FROM d;"
+        sql = (
+            "-- header\nINSERT OVERWRITE TABLE t PARTITION (dt='x')\nSELECT a\nFROM b;\nSELECT c FROM d;"
+        )
         stmts, problems = scan_sql(sql)
         self.assertFalse(problems)
         self.assertEqual(len(stmts), 2)
@@ -38,25 +41,29 @@ class ScannerTests(unittest.TestCase):
 
 class SelectStarTests(unittest.TestCase):
     def test_select_star_variants(self):
-        for sql in ("SELECT * FROM t",
-                    "select   *\nfrom t",
-                    "SELECT DISTINCT * FROM t",
-                    "SELECT t.* FROM t AS t",
-                    "SELECT DISTINCT t.* FROM db.t t",
-                    "SELECT a, *, b FROM t",
-                    "SELECT x, t.*, y FROM db.t t",
-                    "SELECT (SELECT * FROM sub) FROM t"):
+        for sql in (
+            "SELECT * FROM t",
+            "select   *\nfrom t",
+            "SELECT DISTINCT * FROM t",
+            "SELECT t.* FROM t AS t",
+            "SELECT DISTINCT t.* FROM db.t t",
+            "SELECT a, *, b FROM t",
+            "SELECT x, t.*, y FROM db.t t",
+            "SELECT (SELECT * FROM sub) FROM t",
+        ):
             with self.subTest(sql=sql):
                 result = lint(sql)
                 self.assertIn("no-select-star", rules_of(result), sql)
 
     def test_count_star_and_arithmetic_pass(self):
-        for sql in ("SELECT COUNT(*) FROM t",
-                    "SELECT count( * ) FROM t",
-                    "SELECT price * 2 FROM t",
-                    "SELECT a * b, c / 2 FROM t",
-                    "SELECT SUM(x * y) FROM t",
-                    "SELECT (a + b) * 2 FROM t"):
+        for sql in (
+            "SELECT COUNT(*) FROM t",
+            "SELECT count( * ) FROM t",
+            "SELECT price * 2 FROM t",
+            "SELECT a * b, c / 2 FROM t",
+            "SELECT SUM(x * y) FROM t",
+            "SELECT (a + b) * 2 FROM t",
+        ):
             with self.subTest(sql=sql):
                 result = lint(sql)
                 self.assertNotIn("no-select-star", rules_of(result), sql)
@@ -83,10 +90,8 @@ class DmlAndPartitionTests(unittest.TestCase):
     def test_delete_update_require_where(self):
         self.assertIn("dml-requires-where", rules_of(lint("DELETE FROM db.t")))
         self.assertIn("dml-requires-where", rules_of(lint("UPDATE db.t SET a=1")))
-        self.assertNotIn("dml-requires-where",
-                         rules_of(lint("DELETE FROM db.t WHERE dt='20260101'")))
-        self.assertNotIn("dml-requires-where",
-                         rules_of(lint("UPDATE db.t SET a=1 WHERE id=2")))
+        self.assertNotIn("dml-requires-where", rules_of(lint("DELETE FROM db.t WHERE dt='20260101'")))
+        self.assertNotIn("dml-requires-where", rules_of(lint("UPDATE db.t SET a=1 WHERE id=2")))
 
     def test_where_inside_subquery_counts(self):
         result = lint("DELETE FROM db.t WHERE id IN (SELECT id FROM s WHERE flag=1)")
@@ -126,7 +131,9 @@ class DialectFormatTests(unittest.TestCase):
     def test_starrocks_key_and_distribution(self):
         result = lint("CREATE TABLE sr_t (k int, v int) DISTRIBUTED BY HASH(k)", dialect="starrocks")
         self.assertIn("sr-table-key", rules_of(result))
-        result = lint("CREATE TABLE sr_t (k int, v int) PRIMARY KEY(k) DISTRIBUTED BY HASH(k)", dialect="starrocks")
+        result = lint(
+            "CREATE TABLE sr_t (k int, v int) PRIMARY KEY(k) DISTRIBUTED BY HASH(k)", dialect="starrocks"
+        )
         self.assertNotIn("sr-table-key", rules_of(result))
         self.assertNotIn("sr-distributed-by", rules_of(result))
 
@@ -134,6 +141,7 @@ class DialectFormatTests(unittest.TestCase):
 class ConfiguredLevelsTests(unittest.TestCase):
     def test_off_disables_rule(self):
         import copy
+
         data = copy.deepcopy(DEFAULT_CONFIG)
         data["rules"]["no-select-star"] = "off"
         config = HarnessConfig(data=data, root=None, path=None)
@@ -142,11 +150,13 @@ class ConfiguredLevelsTests(unittest.TestCase):
 
     def test_dialect_resolution_priority(self):
         from pathlib import Path
+
         config = HarnessConfig.load(root=Path("."))
         self.assertEqual(config.resolve_dialect("x/sr/a.sql"), "starrocks")
         self.assertEqual(config.resolve_dialect(file_path="a.sql", explicit="hive"), "hive")
         self.assertEqual(
-            config.resolve_dialect("plain.sql", env={"DW_HARNESS_DIALECT": "spark"}), "spark")
+            config.resolve_dialect("plain.sql", env={"DW_HARNESS_DIALECT": "spark"}), "spark"
+        )
         self.assertEqual(config.resolve_dialect("plain.sql"), "odps")
 
 

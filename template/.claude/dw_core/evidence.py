@@ -1,4 +1,5 @@
 """Evidence bundles: what was verified, against which inputs, when."""
+
 from __future__ import annotations
 
 import hashlib
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from . import EVIDENCE_SCHEMA, __version__
+from .files import project_path, read_json, write_json
 
 
 def file_digest(path: Path) -> str:
@@ -36,28 +38,46 @@ def path_binding(path: Path, root: Path) -> str:
 
 
 def evidence_policy(config) -> str:
-    exceptions = config.dw_dir() / "policy_exceptions.json"
-    return text_digest(json.dumps({
-        "settings": config.data,
-        "exceptions": file_digest(exceptions) if exceptions.is_file() else None,
-    }, sort_keys=True))
+    exceptions = project_path(config.root, ".claude/dw/policy_exceptions.json")
+    return text_digest(
+        json.dumps(
+            {
+                "settings": config.data,
+                "dialect_env": os.environ.get("DW_HARNESS_DIALECT", ""),
+                "version": __version__,
+                "exceptions": file_digest(exceptions) if exceptions.is_file() else None,
+            },
+            sort_keys=True,
+        )
+    )
 
 
 def git_commit(root: Path) -> Optional[str]:
     try:
-        out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(root),
-                             capture_output=True, text=True, timeout=10, check=True)
+        out = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
         return out.stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return None
 
 
-def build_evidence(name: str, inputs: Dict[str, str], result_summary: Dict,
-                   root: Path, environments: Optional[Dict] = None,
-                   artifacts: Optional[List[str]] = None,
-                   producer: str = "manual",
-                   binding_paths: Optional[Dict[str, str]] = None,
-                   scope: Optional[Dict[str, str]] = None) -> Dict:
+def build_evidence(
+    name: str,
+    inputs: Dict[str, str],
+    result_summary: Dict,
+    root: Path,
+    environments: Optional[Dict] = None,
+    artifacts: Optional[List[str]] = None,
+    producer: str = "manual",
+    binding_paths: Optional[Dict[str, str]] = None,
+    scope: Optional[Dict[str, str]] = None,
+) -> Dict:
     ts = datetime.now(timezone.utc)
     evidence = {
         "schema": EVIDENCE_SCHEMA,
@@ -84,33 +104,43 @@ def _sign(evidence: Dict) -> str:
     key = os.environ.get("DW_HARNESS_EVIDENCE_KEY", "")
     if not key:
         return ""
-    basis = json.dumps({k: v for k, v in evidence.items() if k != "signature"},
-                       sort_keys=True, ensure_ascii=False)
+    basis = json.dumps(
+        {k: v for k, v in evidence.items() if k != "signature"}, sort_keys=True, ensure_ascii=False
+    )
     return hmac.new(key.encode("utf-8"), basis.encode("utf-8"), "sha256").hexdigest()
 
 
 def save_evidence(evidence: Dict, root: Path, name: str) -> Path:
-    folder = root / ".claude" / "dw" / "evidence"
-    folder.mkdir(parents=True, exist_ok=True)
-    safe = re.sub(r"[^\w.-]", "_", name)
-    path = folder / f"{safe}.json"
-    path.write_text(json.dumps(evidence, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    return path
+    path = evidence_path(root, name, evidence.get("scope"))
+    return write_json(path, evidence)
 
 
-def load_evidence(root: Path, name: str) -> Optional[Dict]:
+def evidence_path(root: Path, name: str, scope=None) -> Path:
     safe = re.sub(r"[^\w.-]", "_", name)
-    path = root / ".claude" / "dw" / "evidence" / f"{safe}.json"
-    if not path.is_file():
-        return None
+    if scope:
+        safe += "--" + text_digest(json.dumps(scope, sort_keys=True))[:24]
+    return project_path(root, f".claude/dw/evidence/{safe}.json")
+
+
+def load_evidence(root: Path, name: str, scope=None) -> Optional[Dict]:
+    path = evidence_path(root, name, scope)
+    if not scope and not path.exists():
+        # Backwards-compatible lookup for a single unambiguous scope only.
+        matches = list(path.parent.glob(path.stem + "--*.json"))
+        if len(matches) == 1:
+            path = project_path(root, matches[0])
     try:
-        return json.loads(path.read_text(encoding="utf-8-sig"))
-    except (json.JSONDecodeError, UnicodeError, OSError):
+        return read_json(path)
+    except (ValueError, OSError):
         return None
 
 
-def verify_evidence(evidence: Optional[Dict], current_inputs: Dict[str, str],
-                    freshness_hours: int = 72, strict: bool = False) -> Dict:
+def verify_evidence(
+    evidence: Optional[Dict],
+    current_inputs: Dict[str, str],
+    freshness_hours: int = 72,
+    strict: bool = False,
+) -> Dict:
     """Stale when any input digest differs, is missing, or TTL expired.
 
     Strict mode additionally rejects evidence without a trusted producer:
@@ -122,34 +152,48 @@ def verify_evidence(evidence: Optional[Dict], current_inputs: Dict[str, str],
         return {"state": "missing", "reason": "no evidence recorded"}
     problems: List[str] = []
     if evidence.get("hand_edited"):
-        return {"state": "untrusted", "reason": workspace_edited_warning(evidence) or
-                "evidence flagged as hand-edited"}
+        return {
+            "state": "untrusted",
+            "reason": workspace_edited_warning(evidence) or "evidence flagged as hand-edited",
+        }
     key = os.environ.get("DW_HARNESS_EVIDENCE_KEY", "")
     if key:
         expected = _sign({k: v for k, v in evidence.items() if k != "signature"})
         signature = evidence.get("signature", "")
-        if (not isinstance(signature, str) or not re.fullmatch(r"[0-9a-f]{64}", signature)
-                or not hmac.compare_digest(signature, expected)):
-            return {"state": "untrusted",
-                    "reason": "HMAC signature mismatch (key configured, signature invalid/absent)"}
+        if (
+            not isinstance(signature, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", signature)
+            or not hmac.compare_digest(signature, expected)
+        ):
+            return {
+                "state": "untrusted",
+                "reason": "HMAC signature mismatch (key configured, signature invalid/absent)",
+            }
     if strict:
         producer = str(evidence.get("producer", "manual"))
         if producer not in {"dw-reconcile", "dw-check", "ci"}:
-            return {"state": "untrusted",
-                    "reason": "unrecognized producer: strict mode only accepts evidence from "
-                              "deterministic producers; re-run the producing command"}
+            return {
+                "state": "untrusted",
+                "reason": "unrecognized producer: strict mode only accepts evidence from "
+                "deterministic producers; re-run the producing command",
+            }
         if not key:
             # producer is a plain JSON field: without an HMAC key anyone can
             # write producer="dw-reconcile". Strict mode refuses unsigned
             # producer claims (audit R2). Local closed loop: export the same
             # DW_HARNESS_EVIDENCE_KEY while producing and checking; CI: secret.
-            return {"state": "untrusted",
-                    "reason": "strict mode requires DW_HARNESS_EVIDENCE_KEY to "
-                              "authenticate producer claims; an unsigned "
-                              f"producer={producer!r} field can be forged"}
+            return {
+                "state": "untrusted",
+                "reason": "strict mode requires DW_HARNESS_EVIDENCE_KEY to "
+                "authenticate producer claims; an unsigned "
+                f"producer={producer!r} field can be forged",
+            }
     recorded_inputs = evidence.get("inputs")
-    if (evidence.get("schema") != EVIDENCE_SCHEMA or not isinstance(recorded_inputs, dict)
-            or not isinstance(evidence.get("result_summary"), dict)):
+    if (
+        evidence.get("schema") != EVIDENCE_SCHEMA
+        or not isinstance(recorded_inputs, dict)
+        or not isinstance(evidence.get("result_summary"), dict)
+    ):
         return {"state": "stale", "reason": "unsupported evidence schema or input format"}
     for role, digest in current_inputs.items():
         recorded = recorded_inputs.get(role)
@@ -168,7 +212,11 @@ def verify_evidence(evidence: Optional[Dict], current_inputs: Dict[str, str],
         problems.append("evidence timestamp unreadable")
     if problems:
         return {"state": "stale", "reason": "; ".join(problems)}
-    return {"state": "valid", "reason": "inputs unchanged and within freshness window"}
+    return {
+        "state": "valid",
+        "authenticated": bool(key),
+        "reason": "inputs unchanged and within freshness window",
+    }
 
 
 def workspace_edited_warning(evidence: Dict) -> Optional[str]:

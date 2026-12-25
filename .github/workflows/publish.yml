@@ -10,7 +10,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   build:
@@ -23,11 +22,18 @@ jobs:
         with:
           python-version: "3.13"
 
+      - name: Verify source and generated distributions
+        run: |
+          python scripts/build.py --check
+          python -m pip install -e ".[test]"
+          python -m unittest discover -s tests -t .
+
       - name: Build sdist and wheel
         run: |
           python -m pip install --upgrade pip build twine
           python -m build
           python -m twine check dist/*
+          python scripts/check_wheel_install.py dist/dw_harness-*-py3-none-any.whl
 
       - name: Upload distributions
         uses: actions/upload-artifact@v4
@@ -38,6 +44,9 @@ jobs:
 
   publish:
     needs: build
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-24.04
     steps:
       - name: Download distributions

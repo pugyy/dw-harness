@@ -4,6 +4,7 @@
 The PostCompact event has no additionalContext contract; the compaction
 record is persisted so `dw next` / handoff can use it later.
 """
+
 from __future__ import annotations
 
 import json
@@ -26,7 +27,8 @@ def main() -> int:
             "summary_chars": len(str(payload.get("compact_summary", "") or "")),
         }
         (dw_dir / "last_compact.json").write_text(
-            json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
         return 0
     except Exception:
         return 0  # never disturb the session over local bookkeeping

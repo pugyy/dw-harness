@@ -33,11 +33,26 @@ venv/
 
 # Claude local/session outputs
 .claude/settings.local.json
+.claude/dw/state.json
+.claude/dw/wiring_verified.json
+*.bak-*
+**/.claude/agent-memory*/
 **/.claude/context/last_compact_summary.md
 
-# v2 build/runtime artifacts
-__pycache__/
-*.pyc
+# Build and local review artifacts
+.ruff_cache/
+.coverage*
+htmlcov/
+dw-demo/
+/orders-review/
+/orders-swap/
+/orders-clean/
+.claude/dw/.publish.lock
+.claude/dw/evidence/
+.claude/dw/check_report.*
+.claude/dw/guard_log.jsonl
+.claude/dw/handoff.md
+.claude/dw/last_compact.json
 *.egg-info/
 dist/
 build/

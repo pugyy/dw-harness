@@ -1,6 +1,5 @@
 {
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://raw.githubusercontent.com/pugyy/dw-harness/main/contracts/schema/contract.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "dw-harness table contract",
   "type": "object",
   "required": ["contract_id", "owner", "granularity", "business_keys", "columns", "version"],
@@ -10,7 +9,7 @@
     "version": {"type": ["string", "integer"]},
     "owner": {"type": "string"},
     "granularity": {"type": "string", "description": "one row per ..."},
-    "business_keys": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+    "business_keys": {"type": "array", "items": {"type": "string"}, "minItems": 1, "uniqueItems": true},
     "partition": {
       "type": "object",
       "properties": {
@@ -20,7 +19,7 @@
       }
     },
     "columns": {
-      "type": "array",
+      "type": "array", "minItems": 1,
       "items": {
         "type": "object",
         "required": ["name", "type"],
@@ -39,10 +38,27 @@
     },
     "quality": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
-        "row_count_fluctuation_max": {"type": "string"},
-        "money_tolerance": {"type": "string"},
-        "freshness_days": {"type": "integer"}
+        "min_rows": {"type": "integer", "minimum": 0},
+        "max_rows": {"type": "integer", "minimum": 0},
+        "row_count_fluctuation_max": {"type": "string", "pattern": "^[0-9]+(?:\\.[0-9]+)?%$"},
+        "money_tolerance": {"type": "string", "pattern": "^[0-9]+(?:\\.[0-9]+)?%$"},
+        "freshness_days": {"type": "integer", "minimum": 0},
+        "ranges": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object", "minProperties": 1, "additionalProperties": false,
+            "properties": {
+              "min": {"type": ["number", "string"]},
+              "max": {"type": ["number", "string"]}
+            }
+          }
+        },
+        "allowed_values": {
+          "type": "object",
+          "additionalProperties": {"type": "array", "minItems": 1, "items": {"type": ["string", "number"]}}
+        }
       }
     },
     "sla": {

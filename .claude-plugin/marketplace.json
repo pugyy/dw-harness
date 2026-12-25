@@ -8,8 +8,8 @@
     {
       "name": "dw-harness",
       "source": "./plugins/dw-harness",
-      "description": "Data warehouse AI engineering layer (guards, contracts, reconciliation, 8-step workflow)",
-      "version": "2.0.1",
+      "description": "Warehouse change review (SQL guards, contracts, reconciliation, 8-step workflow)",
+      "version": "3.0.0",
       "category": "data"
     }
   ]

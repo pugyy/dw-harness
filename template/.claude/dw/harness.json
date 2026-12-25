@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "dialect": {
     "default": "odps",
     "by_path": {
@@ -13,7 +13,6 @@
   },
   "rules": {
     "no-select-star": "error",
-    "insert-requires-partition": "error",
     "dml-requires-where": "error",
     "partition-name": "error",
     "money-decimal": "error",

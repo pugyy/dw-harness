@@ -1,4 +1,5 @@
 """Contract / DDL / plan / DQC / impact tests per spec items 10-13."""
+
 from __future__ import annotations
 
 import json
@@ -6,16 +7,26 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from dw_core.contracts import (crosscheck_ddl, diff_contracts, load_decisions,
-                               normalize, record_decision, unapproved_breaking,
-                               validate_contract)
+from dw_core.contracts import (
+    crosscheck_ddl,
+    diff_contracts,
+    load_decisions,
+    normalize,
+    record_decision,
+    unapproved_breaking,
+    validate_contract,
+)
 from dw_core.ddl import diff_ddl, parse_create_table
 from dw_core.dqc import check_rules, gen_rules, stable_id
-from dw_core.impact import analyze_impact, collect_repo_edges
+from dw_core.impact import analyze_impact
 
 GOOD = {
-    "contract_id": "db.t", "table": "db.t", "version": "1", "owner": "team",
-    "granularity": "row per order", "business_keys": ["order_no"],
+    "contract_id": "db.t",
+    "table": "db.t",
+    "version": "1",
+    "owner": "team",
+    "granularity": "row per order",
+    "business_keys": ["order_no"],
     "partition": {"column": "partition_dt", "type": "string", "format": "yyyyMMdd"},
     "columns": [
         {"name": "order_no", "type": "string", "nullable": True, "caliber": "k", "source": "s"},
@@ -61,11 +72,17 @@ class ContractTests(unittest.TestCase):
             cur, base = normalize(changed), normalize(GOOD)
             diffs = diff_contracts(cur, base)
             self.assertTrue(unapproved_breaking(diffs, cur, base, []))
-            record_decision(root, "db.t", {"from_hash": base["digest"],
-                                           "to_hash": cur["digest"],
-                                           "approver": "lead", "reason": "unit migration"})
-            self.assertFalse(unapproved_breaking(diffs, cur, base,
-                                                 load_decisions(root, "db.t")))
+            record_decision(
+                root,
+                "db.t",
+                {
+                    "from_hash": base["digest"],
+                    "to_hash": cur["digest"],
+                    "approver": "lead",
+                    "reason": "unit migration",
+                },
+            )
+            self.assertFalse(unapproved_breaking(diffs, cur, base, load_decisions(root, "db.t")))
 
     def test_ddl_crosscheck(self):
         ddl = parse_create_table(DDL_ODPS)[0]
@@ -84,7 +101,11 @@ class DdlDiffTests(unittest.TestCase):
     def test_add_column_generates_alter(self):
         before = parse_create_table(DDL_ODPS)[0]
         after = parse_create_table(
-            DDL_ODPS.replace("net_amount DECIMAL(20,4)", "net_amount DECIMAL(20,4),\n    channel STRING COMMENT '渠道|src|直接继承'"))[0]
+            DDL_ODPS.replace(
+                "net_amount DECIMAL(20,4)",
+                "net_amount DECIMAL(20,4),\n    channel STRING COMMENT '渠道|src|直接继承'",
+            )
+        )[0]
         changes = diff_ddl(before, after)
         added = [c for c in changes if c.kind == "add_column"]
         self.assertEqual(len(added), 1)
@@ -100,8 +121,9 @@ class DdlDiffTests(unittest.TestCase):
 
     def test_starrocks_modify_syntax(self):
         before = parse_create_table(DDL_ODPS, dialect="starrocks")[0]
-        after = parse_create_table(DDL_ODPS.replace("DECIMAL(20,4)", "DECIMAL(24,4)"),
-                                   dialect="starrocks")[0]
+        after = parse_create_table(
+            DDL_ODPS.replace("DECIMAL(20,4)", "DECIMAL(24,4)"), dialect="starrocks"
+        )[0]
         changes = diff_ddl(before, after)
         widen = [c for c in changes if c.kind == "widen"]
         self.assertTrue(widen)
@@ -131,7 +153,8 @@ class ImpactTests(unittest.TestCase):
             (root / "insert_a.sql").write_text(
                 "INSERT OVERWRITE TABLE db.dws_a PARTITION (partition_dt='20260101')\n"
                 "SELECT order_no, net_amount FROM db.dwd_b WHERE partition_dt='20260101';\n",
-                encoding="utf-8")
+                encoding="utf-8",
+            )
             report = analyze_impact(root, "db.dws_a")
             self.assertEqual(len(report.upstream), 1)
             self.assertEqual(report.upstream[0]["source"], "db.dwd_b")

@@ -1,145 +1,25 @@
-> **v2 更新（2026-11-16）**：八步流程保留，命令在插件模式下带 `dw-harness:` 前缀（模板模式保留裸名）。
-> 每步的交付物与验收由 `/dw-next` 与 `dw check` 从文件证据判定；命令对照见 docs/upgrade-from-v1.md。
+# 从需求到验收 · Eight-step workflow
 
-# 八步标准流程 / 8-Step Standard Workflow
+这条流程以订单明细进入 MaxCompute、供 StarRocks 查询为例。一次迭代可以从已有交付物继续，`dw next` 负责寻找第一个缺失项。文件存在只代表有人产出过材料。
 
-数仓研发流程 / DW development workflow:
+| 步骤 | 要解决的问题 | 进入下一步的依据 |
+|---|---|---|
+| 需求分析 | 退款、撤单、跨天支付如何归属 | 明确需求方、数据粒度、统计日、时间范围和未知项 |
+| 技术设计 | 业务键是否唯一，币种与计量单位是否明确 | OneData 分层、命名、字段口径与表契约共同评审 |
+| ETL | 插入顺序、金额换算和分区过滤是否正确 | 实际 DDL、渲染后的写入 SQL、`dw lint` 结果 |
+| 自测 | 空键、重复、缺行、异常值、延迟是否可见 | 执行 `dw dqc run` 并对照 23 项清单。给没有数据支撑的项标记 UNVERIFIED |
+| 比对 | 新旧总额一样时明细还对吗 | 用独立参照按键比较，保留完整差异计数与输入绑定 |
+| StarRocks | 主键、分区、分桶和目标查询是否相容 | 评审目标 DDL、导入映射和回滚方案。实际导入由受权平台完成 |
+| 性能 | 扫描、倾斜或连接放大如何量化 | 比较同条件下的执行计划与实际运行指标。静态判断应标明假设 |
+| SLA / DQC | 哪些规则能落库监控，谁处理报警 | 核对配置、阈值和责任人，确认调度平台已接入 |
 
-```text
-需求分析 -> 技术设计 -> ETL 开发 -> 自测 -> 数据比对 -> SR 导入 -> 性能优化 -> SLA/DQC
-Analysis  -> Design   -> ETL Dev  -> Test -> Compare  -> SR Import-> Perf Tune -> SLA/DQC
-```
+### 评审时刻
 
-所有步骤都通过 `.claude/skills/<command>/SKILL.md` 注册，命令名以目录名为准。
+1. 提交前运行 `dw run --changed --base-ref origin/main --plan`，确认影响范围。
+2. 在受信环境使用同一基线移除 `--plan` 重新验收。
+3. 把 JSON 和判断摘要交给评审者。需要核验旧结果时使用相同参数加 `--verify-only`。
+4. 会话重启后读取上次结论和阻塞项，变更输入后重新取证。
 
-All steps are registered via `.claude/skills/<command>/SKILL.md`. The command name matches the directory name.
+## English
 
----
-
-## 流程分类 / Step Categories
-
-适合主会话处理的步骤 / Steps handled directly in the main session:
-
-- 需求分析 / Requirement analysis
-- 技术设计 / Technical design
-- SR 导入 / SR import
-- SLA/DQC
-
-适合通过 hooks 或 subagents 处理的步骤 / Steps handled via hooks or subagents:
-
-- ETL 开发：写 SQL 后自动触发 hook / ETL development: hooks trigger on SQL write
-- 自测：交给 `data-quality-checker` / Self-test: handled by `data-quality-checker`
-- 数据比对：交给 `data-comparator` / Data comparison: handled by `data-comparator`
-- 性能优化：血缘和 DDL 探索交给 `dw-explorer` / Performance tuning: lineage and DDL via `dw-explorer`
-
----
-
-## Step 1: 需求分析 / Requirement Analysis
-
-命令 / Command: `/dw-requirement-analysis`
-
-输出 / Output:
-
-- 需求摘要，不超过 5 行 / Requirement summary, max 5 lines
-- 字段口径草稿 / Field definition draft
-- 待确认问题清单 / Open questions list
-- 字段变更单草稿 / Field change list draft
-
----
-
-## Step 2: 技术设计 / Technical Design
-
-命令 / Command: `/dw-technical-design`
-
-输出 / Output:
-
-- OneData 表命名 / OneData table naming
-- 主键、粒度、周期 / Primary key, granularity, frequency
-- 分区字段：`partition_dt string` / Partition field: `partition_dt string`
-- 字段类型和特殊约束 / Field types and special constraints
-
----
-
-## Step 3: ETL 开发 / ETL Development
-
-命令 / Command: `/dw-etl`
-
-输出 / Output:
-
-- `ddl_[表名].sql`
-- `insert_[表名].sql`
-- `ddl_sr_[表名].sql`
-
-自动护栏 / Auto guardrails:
-
-- 写入 `.sql` 后，`validate_sql.py` 自动检查规范 / `validate_sql.py` auto-checks after writing `.sql`
-- 如果出现 `SELECT *`、缺少 `PARTITION`、金额字段 `DOUBLE` 等问题，hook 返回阻断结果 / Issues like `SELECT *`, missing `PARTITION`, or `DOUBLE` on money fields trigger blocking
-
----
-
-## Step 4: 自测 / Self Test
-
-命令 / Command: `/dw-self-test`
-
-推荐调用 / Suggested prompt:
-
-```text
-用 data-quality-checker subagent 对 [表名] 执行 23 项标准自测，
-partition_dt = '[日期]'，只返回未通过项目和总结。
-
-Run 23-item standard self-test on [table] via data-quality-checker subagent,
-partition_dt = '[date]', only return failed items and summary.
-```
-
----
-
-## Step 5: 数据比对 / Data Comparison
-
-命令 / Command: `/dw-data-comparison`
-
-参数 / Parameters:
-
-- 新表和参考表 / New table and reference table
-- 分区日期 / Partition date
-- 比对字段 / Fields to compare
-- 容差：金额类默认 `0.01%` / Tolerance: money fields default to `0.01%`
-
-输出只保留差异摘要，不把全量样本塞回主对话。Only diff summaries come back, not full sample data.
-
----
-
-## Step 6: SR 数据库导入 / SR Database Import
-
-命令 / Command: `/dw-sr`
-
-重点检查 / Key checks:
-
-- `DECIMAL` 精度 / Precision
-- Key 选择 / Key selection
-- 分区数量 / Partition count
-- `DISTRIBUTED BY HASH` 分桶数 / Bucket count
-- `DATETIME` 字段存储方式 / DATETIME field storage
-
----
-
-## Step 7: 性能优化 / Performance Tuning
-
-命令 / Command: `/dw-performance-optimization`
-
-重点检查 / Key checks:
-
-- 是否全表扫描 / Full table scan?
-- 分区裁剪是否生效 / Partition pruning working?
-- JOIN 是否合理 / JOINs sensible?
-- 是否存在数据倾斜 / Data skew?
-- 是否存在小文件问题 / Small file problem?
-
----
-
-## Step 8: SLA/DQC
-
-命令 / Command: `/dw-dqc`
-
-输出 DQC 配置 JSON，覆盖完整性、准确性、一致性、时效性规则。
-
-Outputs DQC config JSON covering completeness, accuracy, consistency, and timeliness rules.
+The workflow ties business definitions to a real table contract. Validate the physical schema and write order, scan the target, compare independent sources by business key, then review the serving model, performance and operational quality rules. Verify scheduler and SLA behavior on the actual platform. Start with [skill names](skill-commands.md) or the [orders example](e2e-demo.md).

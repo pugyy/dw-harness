@@ -10,8 +10,8 @@ paths:
 
 ## 引擎 vs 政策
 
-- `kind=engine`：引擎语法限制（如 Hive 缺 STORED AS、UPDATE 无 WHERE）
-- `kind=policy`：团队约定（如禁 SELECT *、SR 也建议声明分区）
+- `kind=engine`：引擎相关的解析或建议（如 Hive 的 STORED AS、StarRocks 分桶方式）
+- `kind=policy`：团队约定（如禁 SELECT *、UPDATE 和 DELETE 要求 WHERE、SR 建议声明分区）
 
 ## 规则速查
 

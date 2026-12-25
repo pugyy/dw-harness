@@ -1,32 +1,29 @@
 ---
 name: dw-check
 description: >
-  发布前统一验收：跑 dw check 汇总 lint/契约/DDL/DQC/对账证据，
-  输出四态（PASS/FAIL/UNVERIFIED/N-A）报告。适用于合并/上线前最后关口。
-argument-hint: "[表名] [--env dev|prod] [--partition yyyyMMdd]"
-allowed-tools: Read, Glob, Bash(dw check:*)
+  复核已有证据，定位上线前缺失的验证与已知问题。有 dw.json 时检查 V3 项目，
+  其他项目保留单表 dw check 四态评审。
+argument-hint: "[表名] [--env dev|prod|offline] [--partition yyyyMMdd]"
+allowed-tools: Read, Glob, Grep
 ---
 
-# dw-check：验收关口
+# 验收复核
+
+有 `dw.json` 时先执行 `dw run --plan` 确定范围，再用相同参数执行 `dw run --verify-only`。若此前按 Git 变更、单表或特定基线取证，复核沿用同一范围。复核会写出报告，保留原有证据。只要求阅读上次报告时直接读取现有 JSON 并标明历史结果。
+
+传统单表项目需要由 `dw reconcile --save-evidence` 生成匹配的证据。以下为文件对账示例，路径和范围需要按实际输入核实。
 
 ```bash
-dw check --table db_a.dws_trade_order_di --env dev --partition 20261115 \
-    --sql insert_dws_trade_order_di.sql --contract contracts/contract.json \
-    --ddl ddl_dws_trade_order_di.sql --dqc dqc_dws_trade_order_di.json \
-    --baseline baselines/contract.v1.json \
-    --out-json .claude/dw/check_report.json --out-md .claude/dw/check_report.md
+dw check --table mart.orders --env offline --partition 20261115 \
+    --sql insert_orders.sql --contract contracts/mart.orders.json \
+    --ddl ddl_orders.sql --dqc dqc_orders.json \
+    --reconcile-spec reconcile_orders.json
 ```
 
-## 四态语义
+## 结论
 
-- PASS：确定性检查通过
-- FAIL：已知失败（优先级最高，压过缺证据）
-- UNVERIFIED：证据缺失/过期/输入已变（必须带原因；严格模式退出码 2）
-- N/A：本变更集不适用（如无基线的首版契约）
-
-## 规则
-
-- 退出码：0 可过 / 1 有失败 / 2 有未验证（strict）
-- 本地体验模式 `--mode local` 允许未验证项过，但报告保留原状态与理由
-- 报告可直接贴 PR（Markdown 表）
-- 模型只解释报告、提处理方案；放行由退出码与策略决定
+- FAIL 是已知失败，优先于待验证项，退出码 1。
+- UNVERIFIED 表示证据不足，说明具体缺失或过期的输入。严格模式和项目验收返回 2。
+- PASS 仅覆盖本次已查范围。N/A 需要说明当前范围为何不适用。
+- 传统 `dw check --mode local` 对待验证项可能返回 0，不能据此放行。
+- 避免输出原始样本、凭据、敏感路径和未经审阅的日志。未经明确请求不得重新签发证据。

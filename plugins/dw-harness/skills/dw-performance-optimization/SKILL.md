@@ -7,6 +7,8 @@ argument-hint: "[表名]"
 allowed-tools: Read, Grep, Glob, Bash(dw plan:*)
 ---
 
+本版本命令入口为 `python "${CLAUDE_SKILL_DIR}/../../runner/dw.py"`。下文的 `dw` 均为这个入口的简写。
+
 # Step 7: 性能优化
 
 ## 执行流程

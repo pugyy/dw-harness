@@ -4,6 +4,7 @@ Policy outcomes are deny / ask / allow with reasons. Decisions are logged to
 ``.claude/dw/guard_log.jsonl`` keyed by a truncated input hash. Exceptions are
 bounded by expiry date, approver, environment, object and operation.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -14,14 +15,25 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from .config import HarnessConfig
+from .config import HarnessConfig, matches_path
+from .files import project_path, read_json
 from .rules import lint_sql
-from .sqlsplit import scan_sql
+from .sqlsplit import scan_sql, top_level
 
 # Registered database clients whose commands may embed SQL.
 DB_CLIENTS = {
-    "odpscmd", "maxc", "beeline", "hive", "spark-sql", "spark3-beeline",
-    "mysql", "psql", "sqlplus", "trino", "duckdb", "sqlite3",
+    "odpscmd",
+    "maxc",
+    "beeline",
+    "hive",
+    "spark-sql",
+    "spark3-beeline",
+    "mysql",
+    "psql",
+    "sqlplus",
+    "trino",
+    "duckdb",
+    "sqlite3",
 }
 
 SQL_KEYWORD_HINT = re.compile(
@@ -29,7 +41,7 @@ SQL_KEYWORD_HINT = re.compile(
     re.I,
 )
 _FILE_ARGS = {"-f", "--file", "-sql-file"}
-_EXEC_ARGS = {"-e", "--execute", "--exec", "-q", "--query"}
+_EXEC_ARGS = {"-e", "--execute", "--exec", "-q", "--query", "-c", "--command"}
 
 PII_PATTERNS = {
     "cn_phone": re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)"),
@@ -73,17 +85,20 @@ def scan_pii(text: str, patterns: List[str]) -> List[Dict]:
             continue
         for lineno, line in enumerate(lines, start=1):
             for m in rx.finditer(line):
-                hits.append({
-                    "pattern": name,
-                    "line": lineno,
-                    "sample": mask_value(m.group(0)),
-                })
+                hits.append(
+                    {
+                        "pattern": name,
+                        "line": lineno,
+                        "sample": mask_value(m.group(0)),
+                    }
+                )
     return hits
 
 
 class GuardEngine:
-    def __init__(self, config: HarnessConfig, env: Optional[Dict[str, str]] = None,
-                 today: Optional[date] = None):
+    def __init__(
+        self, config: HarnessConfig, env: Optional[Dict[str, str]] = None, today: Optional[date] = None
+    ):
         self.config = config
         self.env = env
         self.today = today or date.today()
@@ -110,9 +125,7 @@ class GuardEngine:
                 client = name
                 sql_sources.extend(sources or [(name, None)])
         if not client:
-            return self._finish("PreToolUse:Bash", command,
-                                GuardDecision("allow",
-                                              reasons=["not a registered database client; SQL guard not applicable"]))
+            return GuardDecision("allow", reasons=["not a registered database client"])
         reasons: List[str] = []
         exceptions_hit: List[str] = []
         worst = "allow"
@@ -120,7 +133,8 @@ class GuardEngine:
         for origin, sql in sql_sources:
             if sql is None:
                 decision = self._unknown_write_policy(
-                    f"'{client}' SQL source {origin} is missing or unreadable")
+                    f"'{client}' SQL source {origin} is missing or unreadable"
+                )
                 reasons.extend(decision.reasons)
                 worst = _worst(worst, decision.decision)
                 continue
@@ -136,8 +150,13 @@ class GuardEngine:
                 info["line"] = statement.start_line
                 statements_total.append(info)
                 obj = info["table"]
-                for pol_key in ("destructive", "overwrite_without_partition",
-                                "future_partition", "overwrite", "unknown_write"):
+                for pol_key in (
+                    "destructive",
+                    "overwrite_without_partition",
+                    "future_partition",
+                    "overwrite",
+                    "unknown_write",
+                ):
                     if not info["flags"].get(pol_key):
                         continue
                     if pol_key == "overwrite":
@@ -147,8 +166,10 @@ class GuardEngine:
                             if exc:
                                 exceptions_hit.append(exc["id"])
                                 continue
-                            reasons.append(f"[{obj or 'unknown'}] overwrite: production env; "
-                                           f"confirm scope or use the release pipeline")
+                            reasons.append(
+                                f"[{obj or 'unknown'}] overwrite: production env; "
+                                f"confirm scope or use the release pipeline"
+                            )
                             worst = _worst(worst, "deny")
                         continue
                     exc = self._match_exception(pol_key, obj)
@@ -158,18 +179,25 @@ class GuardEngine:
                     level = self.config.data["guard"].get(pol_key, "ask")
                     if self.prod and pol_key in ("destructive", "unknown_write") and level == "ask":
                         level = "deny"
-                        reasons.append(f"[{obj or 'unknown'}] {pol_key}: {info['flags'][pol_key]}; "
-                                       f"production env escalates 'ask' to 'deny'; use the release pipeline")
+                        reasons.append(
+                            f"[{obj or 'unknown'}] {pol_key}: {info['flags'][pol_key]}; "
+                            f"production env escalates 'ask' to 'deny'; use the release pipeline"
+                        )
                     else:
                         reasons.append(f"[{obj or 'unknown'}] {pol_key}: {info['flags'][pol_key]}")
                     worst = _worst(worst, level)
         if not statements_total:
-            return self._finish("PreToolUse:Bash", command,
-                                GuardDecision(worst, reasons=reasons or ["no SQL statements detected in command"]))
-        decision = GuardDecision(worst if worst != "allow" else "allow",
-                                 reasons=reasons or ["all statements covered by active policy exceptions"],
-                                 exceptions=exceptions_hit,
-                                 details={"client": client, "statements": statements_total})
+            return self._finish(
+                "PreToolUse:Bash",
+                command,
+                GuardDecision(worst, reasons=reasons or ["no SQL statements detected in command"]),
+            )
+        decision = GuardDecision(
+            worst if worst != "allow" else "allow",
+            reasons=reasons or ["all statements covered by active policy exceptions"],
+            exceptions=exceptions_hit,
+            details={"client": client, "statements": statements_total},
+        )
         return self._finish("PreToolUse:Bash", command, decision)
 
     def _finish(self, event: str, input_text: str, decision: GuardDecision) -> GuardDecision:
@@ -184,7 +212,16 @@ class GuardEngine:
             return token
 
         # Preserve Windows backslashes and quoted values in --file=... .
-        argv = [unquote(t) for t in re.findall(r"""(?:[^\s"\x27]+|"[^"]*"|\x27[^\x27]*\x27)+""", command)]
+        argv = [
+            unquote(t) for t in re.findall(r"""(?:[^\s"\x27]+|"[^"]*"|\x27[^\x27]*\x27)+""", command)
+        ]
+        if not argv:
+            return "", []
+        while argv and (
+            argv[0].lower() in ("env", "command", "exec", "call", "sudo")
+            or re.match(r"^[A-Za-z_]\w*=", argv[0])
+        ):
+            argv.pop(0)
         if not argv:
             return "", []
         raw_exe = argv[0]
@@ -198,6 +235,8 @@ class GuardEngine:
         while i < len(argv):
             arg = argv[i]
             option, eq, attached = arg.partition("=")
+            if arg.startswith("<"):
+                option, eq, attached = "-f", arg[1:] != "", arg[1:]
             if option.lower() in _FILE_ARGS | _EXEC_ARGS:
                 value = unquote(attached) if eq else argv[i + 1] if i + 1 < len(argv) else ""
                 i += 1 if eq or i + 1 == len(argv) else 2
@@ -208,7 +247,11 @@ class GuardEngine:
                     if not script.is_absolute():
                         script = (cwd or Path.cwd()) / script
                     try:
-                        sql = script.read_text(encoding="utf-8-sig")
+                        sql = (
+                            script.read_text(encoding="utf-8-sig")
+                            if script.is_file() and script.stat().st_size <= 8 * 1024 * 1024
+                            else None
+                        )
                     except (OSError, UnicodeError):
                         sql = None
                     sources.append((f"file:{script.name}", sql))
@@ -227,34 +270,41 @@ class GuardEngine:
         flags: Dict[str, str] = {}
         table = _target_table(code)
         low = code.lstrip().lower()
-        if re.search(r"\bdrop\s+(table|database)\b", code, re.I) or re.search(r"\btruncate\s+table\b", code, re.I) \
-                or re.search(r"\balter\s+table\b[\s\S]*?\bdrop\s+(column|partition)\b", code, re.I):
+        outer = top_level(code)
+        if (
+            re.search(r"\bdrop\s+(?:table|database|schema|view|index|materialized\s+view)\b", code, re.I)
+            or re.search(r"\btruncate\s+(?:table\s+)?[\w`]", code, re.I)
+            or re.search(r"\balter\s+table\b[\s\S]*?\bdrop\s+(column|partition)\b", code, re.I)
+        ):
             flags["destructive"] = "destructive DDL detected"
-        elif re.match(r"(?:delete\s+from|update\s+)\b", low):
-            depth = 0
-            for token in re.findall(r"\(|\)|\bwhere\b", low):
-                if token == "(":
-                    depth += 1
-                elif token == ")":
-                    depth -= 1
-                elif depth == 0:
-                    break
-            else:
-                flags["destructive"] = f"{low.split()[0].upper()} without a top-level WHERE"
+        dml = re.search(r"\b(delete\s+from|update\s+[\w.`]+)\b", outer, re.I)
+        if dml and not re.search(r"\bwhere\b", outer[dml.end() :], re.I):
+            flags["destructive"] = f"{dml[0].split()[0].upper()} without a top-level WHERE"
+        if re.match(r"^(?:source\b|\\i\b|execute\s+immediate\b|call\b)", low):
+            flags["unknown_write"] = "indirect SQL cannot be verified offline"
         if re.search(r"\binsert\s+overwrite\b", code, re.I):
             flags["overwrite"] = "INSERT OVERWRITE with confirmed partition scope"
             literal_source = text if text is not None else code
-            head = re.split(r"\b(?:select|values)\b", code, maxsplit=1, flags=re.I)[0]
+            start = re.search(r"\binsert\s+overwrite\b", code, re.I).start()
+            head = (
+                " " * start + re.split(r"\b(?:select|values)\b", code[start:], maxsplit=1, flags=re.I)[0]
+            )
             part = re.search(r"\bpartition\s*\(([^)]*)\)", head, re.I)
             if not part:
-                flags["overwrite_without_partition"] = "INSERT OVERWRITE without explicit PARTITION clause"
+                flags["overwrite_without_partition"] = (
+                    "INSERT OVERWRITE without explicit PARTITION clause"
+                )
             else:
-                assignment = literal_source[part.start(1):part.end(1)]
+                assignment = literal_source[part.start(1) : part.end(1)]
                 literal = re.fullmatch(
                     rf"\s*`?{re.escape(self.config.partition_column)}`?\s*=\s*'([^']*)'\s*",
-                    assignment, re.I)
+                    assignment,
+                    re.I,
+                )
                 if not literal:
-                    flags["overwrite_without_partition"] = "partition value is not a literal (dynamic/expression)"
+                    flags["overwrite_without_partition"] = (
+                        "partition value is not a literal (dynamic/expression)"
+                    )
                 else:
                     value = literal.group(1).strip()
                     if not re.fullmatch(r"\d{8}", value):
@@ -265,20 +315,28 @@ class GuardEngine:
                             if part_date > self.today:
                                 flags["future_partition"] = f"partition {value} is in the future"
                         except ValueError:
-                            flags["future_partition"] = f"partition literal '{value}' is not a valid date"
+                            flags["future_partition"] = (
+                                f"partition literal '{value}' is not a valid date"
+                            )
         elif low.startswith(("insert", "update", "merge")) and not table:
             flags["unknown_write"] = "write statement but target table could not be determined"
-        if table in self.config.protected_objects and low.startswith(("insert", "update", "merge",
-                                                                      "delete", "drop", "truncate", "alter")):
-            flags["destructive"] = (flags.get("destructive", "") + f"; target {table} is a protected object").strip("; ")
+        if self._protected(table):
+            flags["destructive"] = f"target {table} is a protected object"
         return {"flags": flags, "table": table, "verb": low.split()[0] if low.split() else ""}
+
+    def _protected(self, table):
+        return bool(table) and table.lower() in {p.lower() for p in self.config.protected_objects}
 
     def _unknown_write_policy(self, reason: str) -> GuardDecision:
         level = self.config.data["guard"]["unknown_write"]
         if self.prod and level == "ask":
             level = "deny"
-        return GuardDecision(level, reasons=[reason +
-                           ("; production env escalates to deny" if self.prod and level == "deny" else "")])
+        return GuardDecision(
+            level,
+            reasons=[
+                reason + ("; production env escalates to deny" if self.prod and level == "deny" else "")
+            ],
+        )
 
     # ------------------------------------------------------------------ #
     # writes (Write/Edit tool payloads)                                   #
@@ -289,31 +347,32 @@ class GuardEngine:
         pii_conf = self.config.data.get("pii", {})
         posix = Path(file_path).as_posix() if file_path else ""
         if pii_conf.get("enabled"):
-            import fnmatch
             for glob in pii_conf.get("scan_globs", []):
-                if posix and fnmatch.fnmatch(posix.lower(), glob.lower()):
+                if posix and matches_path(posix, glob):
                     hits = scan_pii(content, [str(p) for p in pii_conf.get("patterns", [])])
                     if hits:
                         action = str(pii_conf.get("action", "warn"))
-                        sample = ", ".join(f"{h['pattern']}@line{h['line']}({h['sample']})" for h in hits[:5])
+                        sample = ", ".join(
+                            f"{h['pattern']}@line{h['line']}({h['sample']})" for h in hits[:5]
+                        )
                         msg = f"possible PII in {Path(file_path).name}: {sample}; consider masking or moving data out"
-                        if action == "deny":
-                            reasons.append(msg)
-                            worst = _worst(worst, "deny")
-                        else:
-                            reasons.append(msg)
+                        reasons.append(msg)
+                        if action in ("deny", "ask"):
+                            worst = _worst(worst, action)
                     break
-        if content and len(content) > 5 * 1024 * 1024:
+        if content and len(content.encode("utf-8")) > 5 * 1024 * 1024:
             reasons.append("file larger than 5MB; likely wrong target for AI write")
             worst = _worst(worst, "deny")
         if content and file_path.lower().endswith(".sql"):
             for statement in scan_sql(content)[0]:
                 info = self._classify(statement.code)
-                if info["table"] in self.config.protected_objects and info["flags"]:
+                if self._protected(info["table"]) and info["flags"]:
                     exc = self._match_exception("destructive", info["table"])
                     if exc:
                         continue
-                    reasons.append(f"[{info['table']}] protected object: {info['flags'].get('destructive', 'write')}")
+                    reasons.append(
+                        f"[{info['table']}] protected object: {info['flags'].get('destructive', 'write')}"
+                    )
                     worst = _worst(worst, "deny")
         return GuardDecision(worst, reasons=reasons)
 
@@ -325,20 +384,25 @@ class GuardEngine:
         if not path.is_file():
             return []
         try:
-            data = json.loads(path.read_text(encoding="utf-8-sig"))
-            return data if isinstance(data, list) else data.get("exceptions", [])
-        except (json.JSONDecodeError, OSError):
+            data = read_json(project_path(self.config.root, path))
+            items = data.get("exceptions") if isinstance(data, dict) else data
+            return items if isinstance(items, list) else []
+        except (ValueError, OSError):
             return []
 
     def _match_exception(self, operation: str, obj: Optional[str]) -> Optional[Dict]:
         env_name = "prod" if self.prod else "dev"
         for exc in self._exceptions():
-            if operation not in exc.get("operations", []) and "*" not in exc.get("operations", []):
+            if not isinstance(exc, dict) or not all(
+                isinstance(exc.get(k), str) and exc[k].strip() for k in ("id", "approver", "reason")
+            ):
                 continue
-            if exc.get("environment") not in (env_name, "*"):
+            operations, objects = exc.get("operations"), exc.get("objects")
+            if not isinstance(operations, list) or not isinstance(objects, list) or not obj:
                 continue
-            objects = exc.get("objects", [])
-            if objects and obj not in objects and "*" not in objects:
+            if operation not in operations or env_name != exc.get("environment"):
+                continue
+            if obj not in objects:
                 continue
             try:
                 not_after = datetime.strptime(str(exc.get("not_after", "")), "%Y-%m-%d").date()
@@ -354,7 +418,7 @@ class GuardEngine:
     # ------------------------------------------------------------------ #
     def log(self, event: str, payload: Dict, decision: GuardDecision, input_text: str) -> None:
         try:
-            log_dir = self.config.dw_dir()
+            log_dir = project_path(self.config.root, self.config.dw_dir())
             log_dir.mkdir(parents=True, exist_ok=True)
             entry = {
                 "ts": datetime.utcnow().isoformat(timespec="seconds") + "Z",
@@ -364,7 +428,9 @@ class GuardEngine:
                 "reasons": decision.reasons,
                 "exceptions": decision.exceptions,
             }
-            with (log_dir / "guard_log.jsonl").open("a", encoding="utf-8") as fh:
+            with project_path(self.config.root, log_dir / "guard_log.jsonl").open(
+                "a", encoding="utf-8"
+            ) as fh:
                 fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
         except OSError:
             pass
@@ -376,10 +442,15 @@ def _worst(current: str, candidate: str) -> str:
 
 
 def _target_table(code: str) -> str:
-    m = re.search(r"\b(?:insert\s+(?:overwrite\s+)?into|insert\s+overwrite|update|delete\s+from|drop\s+table|truncate\s+table|alter\s+table|merge\s+into)\s+(?:table\s+)?([\w.`\[\]\"']+)", code, re.I)
-    if not m:
-        return ""
-    return m.group(1).strip("`[]\"'")
+    m = re.search(
+        r"\b(?:insert\s+(?:overwrite\s+)?into|insert\s+overwrite|update|delete\s+from|"
+        r"drop\s+(?:table|view|database)|truncate(?:\s+table)?|alter\s+table|merge\s+into|"
+        r"create\s+(?:or\s+replace\s+)?(?:external\s+)?(?:table|view))\s+"
+        r"(?:table\s+)?(?:if\s+(?:not\s+)?exists\s+)?([\w.`\[\]]+)",
+        code,
+        re.I,
+    )
+    return re.sub(r"[`\[\]]", "", m[1]) if m else ""
 
 
 def lint_for_guard(sql: str, dialect: str, config: HarnessConfig):

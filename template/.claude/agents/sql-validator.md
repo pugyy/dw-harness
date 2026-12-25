@@ -14,14 +14,14 @@ color: yellow
 ## 流程
 
 1. `dw lint <files> --json`（规则、行号、severity、engine/policy 归类）
-2. 有契约时：`dw contract diff` 看口径层变化
+2. 有清单时先读 `dw run --plan`。存在历史基线时用 `dw contract diff <文件> --baseline <基线>` 查看口径变化
 3. 解析不了的语法/方言差异如实标注 unresolved
 
 ## 输出格式
 
 ```json
 {
-  "status": "PASS|FAIL",
+  "status": "PASS|FAIL|UNVERIFIED",
   "issues": [{"rule": "...", "line": 0, "message": "...", "severity": "ERROR|WARNING", "kind": "engine|policy"}],
   "summary": "一句话结论"
 }

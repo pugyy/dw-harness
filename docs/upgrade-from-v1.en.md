@@ -1,5 +1,7 @@
 # Upgrading dw-harness from v1 to v2
 
+> This page documents the historical v1 to v2 migration. Start with the [V3 guide](upgrade-from-v2.md) for current commands.
+
 [中文版](upgrade-from-v1.md)
 
 This guide is for teams already using the v1 template. v2 keeps the OneData eight-step workflow, the MaxCompute → StarRocks mainline, the four subagents, the 23-item self-test and the nine DQC categories. What changed is how the harness is installed, how the repository is laid out, how commands are named, how hooks behave, and how acceptance is recorded.

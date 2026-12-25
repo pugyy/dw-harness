@@ -6,19 +6,23 @@ Resolution order for dialects (documented contract, see docs/configuration.md):
     3. legacy env variable   (DW_HARNESS_DIALECT)
     4. configured default    (dialect.default, fallback "odps")
 """
+
 from __future__ import annotations
 
+import copy
 import fnmatch
-import json
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+from .files import project_path, read_json
 
 SUPPORTED_DIALECTS = ("odps", "hive", "spark", "starrocks")
 DIALECT_ENV = "DW_HARNESS_DIALECT"
 
 DEFAULT_CONFIG: Dict[str, Any] = {
-    "version": 2,
+    "version": 3,
     "dialect": {
         "default": "odps",
         "by_path": {
@@ -74,7 +78,7 @@ def find_project_root(start: Optional[Path] = None) -> Path:
     """Walk up looking for the harness config marker (.claude/dw or .git)."""
     cur = Path(start or os.getcwd()).resolve()
     for candidate in [cur, *cur.parents]:
-        if (candidate / ".claude" / "dw").is_dir():
+        if (candidate / ".claude" / "dw").is_dir() or (candidate / "dw.json").is_file():
             return candidate
         if (candidate / ".git").exists():
             return candidate
@@ -82,8 +86,9 @@ def find_project_root(start: Optional[Path] = None) -> Path:
 
 
 class HarnessConfig:
-    def __init__(self, data: Dict[str, Any], root: Path, path: Optional[Path],
-                 dialect_dir: Optional[Path] = None):
+    def __init__(
+        self, data: Dict[str, Any], root: Path, path: Optional[Path], dialect_dir: Optional[Path] = None
+    ):
         self.data = data
         self.root = root
         self.path = path
@@ -96,14 +101,17 @@ class HarnessConfig:
     @classmethod
     def load(cls, root: Optional[Path] = None, start: Optional[Path] = None) -> "HarnessConfig":
         project = Path(root) if root else find_project_root(start)
-        cfg_path = project / ".claude" / "dw" / "harness.json"
-        data: Dict[str, Any] = dict(DEFAULT_CONFIG)
+        cfg_path = project_path(project, ".claude/dw/harness.json")
+        data: Dict[str, Any] = copy.deepcopy(DEFAULT_CONFIG)
         if cfg_path.is_file():
             try:
-                user = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
-            except json.JSONDecodeError as exc:
+                user = read_json(cfg_path)
+            except (OSError, ValueError) as exc:
                 raise ConfigError(f"harness.json is not valid JSON: {exc}") from exc
+            if not isinstance(user, dict):
+                raise ConfigError("harness.json must be an object")
             data = _deep_merge(data, user)
+            _validate(data)
         return cls(data, project, cfg_path if cfg_path.is_file() else None)
 
     @property
@@ -112,14 +120,16 @@ class HarnessConfig:
 
     # -- dialect packs ----------------------------------------------------
     def dialect_pack(self, dialect: str) -> Dict[str, Any]:
+        if dialect not in SUPPORTED_DIALECTS:
+            raise ConfigError(f"unsupported dialect: {dialect}")
         if dialect in self._dialect_packs:
             return self._dialect_packs[dialect]
         pack: Dict[str, Any] = {}
         path = self.dialect_dir / f"{dialect}.json"
         if path.is_file():
             try:
-                pack = json.loads(path.read_text(encoding="utf-8-sig"))
-            except (json.JSONDecodeError, OSError):
+                pack = read_json(path)
+            except (ValueError, OSError):
                 pack = {}
         self._dialect_packs[dialect] = pack
         return pack
@@ -134,9 +144,16 @@ class HarnessConfig:
         dialect = normalize_dialect(explicit)
         if dialect:
             return dialect
-        posix = Path(file_path).as_posix() if file_path else ""
+        if explicit:
+            raise ConfigError(f"unsupported SQL dialect: {explicit}")
+        posix = Path(file_path).as_posix().replace(chr(92), "/") if file_path else ""
+        if self.root and file_path and Path(file_path).is_absolute():
+            try:
+                posix = Path(file_path).relative_to(self.root).as_posix()
+            except ValueError:
+                pass
         for pattern, value in (self.data.get("dialect", {}).get("by_path") or {}).items():
-            if posix and fnmatch.fnmatch(posix.lower(), pattern.lower()):
+            if posix and matches_path(posix, pattern):
                 dialect = normalize_dialect(value)
                 if dialect:
                     return dialect
@@ -148,11 +165,10 @@ class HarnessConfig:
 
     # -- rules -----------------------------------------------------------
     def rule_level(self, rule_id: str, default_level: str, dialect: Optional[str] = None) -> str:
-        overrides = dict(self.data.get("rules") or {})
+        overrides = dict(self.dialect_pack(dialect).get("rule_levels") or {}) if dialect else {}
+        overrides.update(self.data.get("rules") or {})
         if dialect:
-            # project config first, then the shipped dialect pack
             overrides.update((self.data.get("dialect_rules") or {}).get(dialect) or {})
-            overrides.update((self.dialect_pack(dialect) or {}).get("rule_levels") or {})
         level = str(overrides.get(rule_id, default_level)).lower()
         return level if level in ("error", "warn", "off") else default_level
 
@@ -185,11 +201,75 @@ class ConfigError(Exception):
     pass
 
 
+def matches_path(path: str, pattern: str) -> bool:
+    path, pattern = path.replace("\\", "/").lower(), pattern.lower()
+    return fnmatch.fnmatchcase(path, pattern) or (
+        pattern.startswith("**/") and fnmatch.fnmatchcase(path, pattern[3:])
+    )
+
+
+def _validate(data):
+    if type(data["version"]) is not int or data["version"] not in (2, 3):
+        raise ConfigError("expected harness.json version 2 or 3")
+    for key in ("dialect", "rules", "dialect_rules", "guard", "pii", "evidence", "reconcile"):
+        if not isinstance(data.get(key, {}), dict):
+            raise ConfigError(f"{key} must be an object")
+    # v2 allowed project-specific extension fields. Keep reading that format.
+    if data["version"] == 3:
+        from .guard import PII_PATTERNS
+        from .rules import RULE_REGISTRY
+
+        unknown = set(data) - set(DEFAULT_CONFIG) - {"dialect_rules", "$schema"}
+        if unknown:
+            raise ConfigError(f"unknown harness.json fields: {sorted(unknown)}")
+        for section in ("dialect", "guard", "pii", "reconcile", "evidence"):
+            extra = set(data[section]) - set(DEFAULT_CONFIG[section])
+            if extra:
+                raise ConfigError(f"unknown fields in {section}: {sorted(extra)}")
+        if set(data.get("dialect_rules", {})) - set(SUPPORTED_DIALECTS):
+            raise ConfigError("unknown dialect in dialect_rules")
+        for group in (data["rules"], *data.get("dialect_rules", {}).values()):
+            if isinstance(group, dict) and set(group) - set(RULE_REGISTRY):
+                raise ConfigError(f"unknown SQL rules: {sorted(set(group) - set(RULE_REGISTRY))}")
+    dialect = data["dialect"]
+    if not isinstance(dialect["by_path"], dict) or not all(
+        isinstance(v, str) and normalize_dialect(v)
+        for v in [dialect["default"], *dialect["by_path"].values()]
+    ):
+        raise ConfigError("invalid dialect.default or dialect.by_path")
+    for rules in (data["rules"], *data.get("dialect_rules", {}).values()):
+        if not isinstance(rules, dict) or any(v not in ("off", "warn", "error") for v in rules.values()):
+            raise ConfigError("rule levels must be error, warn or off")
+    if any(v not in ("allow", "ask", "deny") for v in data["guard"].values()):
+        raise ConfigError("guard actions must be allow, ask or deny")
+    pii = data["pii"]
+    if type(pii["enabled"]) is not bool or pii["action"] not in ("warn", "ask", "deny"):
+        raise ConfigError("invalid pii.enabled or pii.action")
+    for values in (data["protected_objects"], pii["scan_globs"], pii["patterns"]):
+        if not isinstance(values, list) or not all(isinstance(i, str) and i for i in values):
+            raise ConfigError("expected a list of strings for protected objects or PII settings")
+    if data["version"] == 3 and set(pii["patterns"]) - set(PII_PATTERNS):
+        raise ConfigError("unknown PII pattern")
+    if not re.fullmatch(r"[A-Za-z_]\w*", str(data["partition_column"])) or not isinstance(
+        data["partition_column"], str
+    ):
+        raise ConfigError("invalid partition_column")
+    try:
+        re.compile(r"\b(" + data["money_fields"] + r")\w*\b")
+    except (re.error, TypeError) as exc:
+        raise ConfigError("invalid money_fields expression") from exc
+    for key in ("sample_rows", "max_rows", "query_timeout_seconds", "freshness_hours"):
+        value = data["evidence" if key == "freshness_hours" else "reconcile"][key]
+        if type(value) is not int or value <= 0:
+            raise ConfigError(f"{key} must be a positive integer")
+
+
 def _bundled_dialect_dir() -> Path:
     """dw_core/data/dialects via importlib.resources (works in editable,
     wheel and plugin/template copies alike)."""
     try:
         import importlib.resources as _res
+
         return Path(str(_res.files("dw_core") / "data" / "dialects"))
     except Exception:  # pragma: no cover - very old importlib
         return Path(__file__).resolve().parent / "data" / "dialects"

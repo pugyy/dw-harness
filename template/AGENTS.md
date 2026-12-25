@@ -3,7 +3,14 @@
 本文件是跨工具共享的规范入口（Claude Code 通过 CLAUDE.md 的 `@AGENTS.md` 引用；
 Codex / Cursor / ZCode 等可直接读取）。项目个性信息在 CLAUDE.md 与 contract 中。
 
-## 硬规则（hook 强制，违反会被拦）
+## V3 验收入口
+
+- 项目清单 `dw.json` 记录变更范围。先 `dw run --plan` 查看表和下游。
+- `dw run` 重新验收，`dw run --verify-only` 只复核证据。严格模式要求密钥，不能自动降级。
+- 报告在 `.claude/dw/check_report.html` 与同名 JSON、Markdown。历史结果不得当作当前结论。
+- CLI 不在 PATH 时，模板项目使用 `python .claude/runner/dw.py`，插件使用 `/dw-harness:dw-run`。
+
+## 项目规则（危险操作执行前检查，SQL 写入后反馈）
 
 - 禁止 `SELECT *` / `t.*`，必须显式列字段（`COUNT(*)` 不受限）
 - `INSERT (OVERWRITE)` 必须声明目标 `PARTITION`；StarRocks 按项目配置降级为告警
@@ -27,7 +34,7 @@ Codex / Cursor / ZCode 等可直接读取）。项目个性信息在 CLAUDE.md �
 7. `/dw-performance-optimization` 性能优化 → 计划/静态判断说明
 8. `/dw-dqc` SLA/DQC → `dw dqc gen` 稳定 ID 规则
 
-进度由 `/dw-next` 从已验证交付物推断，不依赖会话记忆。
+进度由 `/dw-next` 根据交付物推断，不依赖会话记忆。
 
 ## 确定性命令（模型解释结果，不放行）
 

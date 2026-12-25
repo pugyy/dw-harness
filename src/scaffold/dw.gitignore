@@ -1,0 +1,9 @@
+# Local run outputs and session state
+.publish.lock
+evidence/
+check_report.*
+guard_log.jsonl
+handoff.md
+last_compact.json
+wiring_verified.json
+state.json

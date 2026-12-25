@@ -3,12 +3,16 @@ name: dw-review
 description: >
   上线前 SQL/契约评审清单：字段口径比对、注释三段式、生命周期、
   分区策略、金额单位一致性。适用于提 PR 前自查或人肉评审辅助。
-allowed-tools: Read, Grep, Glob, Bash(dw lint:*), Bash(dw contract:*), Bash(dw check:*)
+allowed-tools: Read, Grep, Glob, Bash(dw lint:*), Bash(dw contract validate:*), Bash(dw contract diff:*), Bash(dw check:*)
 ---
+
+本版本命令入口为 `python "${CLAUDE_SKILL_DIR}/../../runner/dw.py"`。下文的 `dw` 均为这个入口的简写。
 
 # dw-review：上线前评审清单
 
-## 确定性项（先跑命令）
+有 dw.json 时先 `dw run --plan`，再用 `dw run --verify-only`。只有重新验收才重建证据。
+
+## 单表确定性项
 
 ```bash
 dw lint <变更的 sql>

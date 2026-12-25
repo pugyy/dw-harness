@@ -1,100 +1,51 @@
-> **v2 更新（2026-11-16）**：本文件描述的 v1 结构已升级为 `src/` 单一真源 + build 生成 `plugins/` 与 `template/`。
-> 现行架构见 README「架构一览」与 CHANGELOG 2.0.0；本文件保留作为 v1 设计背景。
+# 架构 · Architecture
 
-# 架构设计 / Architecture
+dw-harness 以表、环境、分区作为一次验收的范围。项目负责提供输入和业务定义，Python 核心计算结果，Claude Code 解释问题并协助修改。所有接口均可脱离模型单独测试。
 
-## 总览 / Overview
-
-```text
-用户需求 / User request
-  |
-  v
-Claude Code 主会话 / Main session
-  |
-  +-- CLAUDE.md / context：保存项目约束和字段口径 / Persist project constraints and field definitions
-  +-- rules：按路径加载 SQL/ETL 规范 / Load SQL/ETL rules by path
-  +-- skills：触发 8 步标准流程 / Trigger 8-step workflow
-  +-- hooks：自动检查 SQL、阻断危险 DDL / Auto-check SQL, block dangerous DDL
-  +-- subagents：隔离血缘、自测、比对等高 token 工作 / Isolate high-token work
-  |
-  v
-SQL 产出 + 质量报告 + DQC/SR 配置 / SQL output + quality report + DQC/SR config
+```mermaid
+flowchart LR
+  M["dw.json + Git"] --> P["Review plan"]
+  S["SQL + DDL + contracts"] --> P
+  P --> V["dw run"]
+  D["CSV · SQLite · warehouse"] --> C["Compare by key + scan quality"]
+  C --> E["Scoped evidence"]
+  E --> V
+  S --> V
+  V --> R["HTML · Markdown · JSON"]
+  V --> X["Exit 0 / 1 / 2"]
 ```
 
-## 组件职责 / Component Responsibilities
+## 运行路径
 
-| 组件 / Component | 路径 / Path | 职责 / Responsibility |
-|------|------|------|
-| 项目记忆 / Project memory | `.claude/CLAUDE.md` | 当前迭代状态、字段口径、全局规范 / Current iteration state, field definitions, global conventions |
-| 上下文摘要 / Context summary | `.claude/context/` | 跨步骤复用规则、compact 摘要 / Cross-step rules, compact summaries |
-| 自动化护栏 / Automation guard | `.claude/hooks/` | 确定性检查和危险操作阻断 / Deterministic checks and dangerous op blocking |
-| 专用 agent / Dedicated agent | `.claude/agents/` | 高 token 工作隔离 / High-token work isolation |
-| 路径规则 / Path rules | `.claude/rules/` | 文件路径匹配后的按需规范 / On-demand rules matched by file path |
-| 流程技能 / Workflow skills | `.claude/skills/` | 8 步数仓流程 / 8-step DW workflow |
+1. [project.py](../src/dw_core/project.py) 解析项目范围。按变更筛选时将文件映射到表，沿 SQL 和契约来源查找下游路径。输入缺失时保留对应表和诊断。`--plan` 到此为止。
+2. [run.py](../src/dw_core/run.py) 逐表执行。对账前后检查输入快照。[etl.py](../src/dw_core/etl.py) 针对物理列、显式投影和分区做保守判断。[contracts.py](../src/dw_core/contracts.py) 负责契约、基线差异与迁移决定。
+3. [reconcile.py](../src/dw_core/reconcile.py) 以 Decimal 做数值运算。两侧流式读取，复合键使用有序 JSON 数组表示，临时 SQLite 索引完成查重、缺键检测和连接。只将诊断样本保留在内存。达到样本上限仍继续计数。
+4. [quality.py](../src/dw_core/quality.py) 的同一个扫描器处理 CSV 和数据库结果。CSV 单独读取以提供源文件行号，数据库目标复用对账查询，同时投影契约所需列。
+5. [verification.py](../src/dw_core/verification.py) 在稳定输入上记录对账结果。[evidence.py](../src/dw_core/evidence.py) 保存作用域、版本、时间、输入摘要、生产者与签名。[check.py](../src/dw_core/check.py) 按当前输入重新验证。对账通过只覆盖该项，DDL 或其他规则仍可阻断验收。
+6. [report.py](../src/dw_core/report.py) 用同一份结构化结果写出三种视图。项目级写锁防止并发发布，每个文件通过同目录临时文件替换，JSON 最后写入。进程中断时应以命令退出结果和 JSON 时间为准，三份文件不保证跨文件事务。
 
-## Hook 数据流 / Hook Data Flow
+## 证据与判定
 
-```text
-Claude 写入 SQL / Claude writes SQL
-  |
-  v
-PostToolUse hook
-  |
-  v
-validate_sql.py 读取 stdin JSON / reads stdin JSON
-  |
-  +-- 通过：exit 0 / Pass: exit 0
-  |
-  +-- 失败：stderr 输出问题，exit 2 阻断 / Fail: stderr output, exit 2 block
-```
+`dw-evidence/3` 的文件名区分表、环境、分区和运行模式。调用方提供的 SQL、DDL、契约、基线、规则、清单、对账 spec 与文件输入进入校验范围。策略摘要含配置、方言环境、工具版本和例外文件。Git 提交号提供溯源线索，内容与策略摘要决定是否可复用。
 
-## Agent 目录 / Agent Directory
+`--verify-only` 重新检查本地契约和 SQL，对 CSV 重新执行质量检查。数据库结果来自上次证据中的摘要。没有可用证据、证据已过期或文件发生变化时需要重新取证。严格模式需要受保护的 HMAC 密钥。密钥持有人具备签发能力，签名不代表独立的人工审批。
 
-```text
-.claude/agents/
-├── sql-validator/sql-validator.md
-├── dw-explorer/dw-explorer.md
-├── data-quality-checker/data-quality-checker.md
-└── data-comparator/data-comparator.md
-```
+已知失败优先于缺证据。`dw run` 对单表与多表使用相同的 `0 / 1 / 2` 退出约定。外部 DQC 配置和历史基线未声明时可为 N/A。
 
-四个 agent 默认均使用 `model: opus`。这是偏可靠性的默认配置，适合公开模板；落到团队内部后可以按成本和任务难度调整模型。
+## 交付形态
 
-All four agents default to `model: opus`. This prioritizes reliability for a public template. Adjust per your team's cost and task requirements.
+| 来源 | 使用方 |
+|---|---|
+| `src/dw_core` | CLI、6 个 Hook 绑定、MCP、CI、离线示例 |
+| `src/dw_core/data/hooks.json` | 模板、插件、安装器与诊断共用的事件定义 |
+| `src/skills`、`src/agents`、`src/output-styles` | 构建时按插件和模板分别生成路径及命令 |
+| `src/scaffold` | 安装时与项目规则和状态合并 |
+| `mcp/server.py` | 可选的本地只读服务 |
+| `scripts/build.py` | 生成 `plugins/dw-harness`、`template`、`.claude-plugin/marketplace.json`。`--check` 比对文件清单和内容 |
+| `setup.py` | 从同一套源码生成 wheel 内置模板。模板安装时复制已安装的核心包 |
 
-## Skill 目录 / Skill Directory
+## English
 
-```text
-.claude/skills/
-├── dw-requirement-analysis/SKILL.md
-├── dw-technical-design/SKILL.md
-├── dw-etl/SKILL.md
-├── dw-self-test/SKILL.md
-├── dw-data-comparison/SKILL.md
-├── dw-sr/SKILL.md
-├── dw-performance-optimization/SKILL.md
-└── dw-dqc/SKILL.md
-```
+The manifest scopes each review by table, environment and partition. Git selection adds managed downstream targets. SQL and contracts are checked independently of data reconciliation. Temporary SQLite indexes bound the in-memory footprint while Decimal preserves unit-aware comparisons. Database quality checks consume the target query in one pass.
 
-每个 skill 目录名就是实际 slash command 名称。Each skill directory name is the actual slash command name.
-
-危险 DDL 使用 PreToolUse：
-
-```text
-Claude 准备执行 Bash / Claude about to run Bash
-  |
-  v
-block_dangerous_ddl.py 读取 tool_input.command / reads tool_input.command
-  |
-  +-- 安全：exit 0 / Safe: exit 0
-  |
-  +-- 危险：返回 permissionDecision=deny / Dangerous: returns deny
-```
-
-## 设计原则 / Design Principles
-
-1. 确定性检查放在 hook，不依赖模型记忆。 / Deterministic checks in hooks, not model memory.
-2. 业务口径放在文件，不依赖临时对话。 / Business definitions in files, not ad-hoc conversation.
-3. 大输出放到 subagent，不污染主 context。 / Large output in subagents, not main context.
-4. 任务流程放进 skill，减少每次重复解释。 / Workflow in skills, less re-explaining.
-5. 路径相关规范放进 rules，按需加载。 / Path-scoped rules, loaded on demand.
+Signed evidence covers the reconciliation and its local inputs. A separate verification rechecks that evidence, reruns local assertions and avoids remote queries. A known failure outranks incomplete verification. Each output is atomically replaced, with JSON written last. Treat the command result as authoritative for automation.

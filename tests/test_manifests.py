@@ -1,10 +1,10 @@
 """Manifest / migration / drift tests: plugin.json, marketplace.json, skill
 frontmatter sanity, v1->v2 merge idempotence (spec 20f, 21)."""
+
 from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,18 +17,38 @@ V1_SETTINGS = {
     "statusLine": {"type": "command", "command": "echo v1"},
     "permissions": {"allow": ["Bash(git diff:*)"]},
     "hooks": {
-        "PostToolUse": [{"matcher": "Write|Edit|MultiEdit",
-                         "hooks": [{"type": "command",
-                                    "command": "python .claude/hooks/validate_sql.py",
-                                    "timeout": 60}]}],
-        "PreToolUse": [{"matcher": "Bash",
-                        "hooks": [{"type": "command",
-                                   "command": "python .claude/hooks/block_dangerous_ddl.py",
-                                   "timeout": 10}]}],
-        "SessionStart": [{"matcher": "compact",
-                          "hooks": [{"type": "command",
-                                     "command": "python .claude/hooks/inject_context.py",
-                                     "timeout": 10}]}],
+        "PostToolUse": [
+            {
+                "matcher": "Write|Edit|MultiEdit",
+                "hooks": [
+                    {"type": "command", "command": "python .claude/hooks/validate_sql.py", "timeout": 60}
+                ],
+            }
+        ],
+        "PreToolUse": [
+            {
+                "matcher": "Bash",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "python .claude/hooks/block_dangerous_ddl.py",
+                        "timeout": 10,
+                    }
+                ],
+            }
+        ],
+        "SessionStart": [
+            {
+                "matcher": "compact",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "python .claude/hooks/inject_context.py",
+                        "timeout": 10,
+                    }
+                ],
+            }
+        ],
     },
 }
 
@@ -58,10 +78,12 @@ class ManifestTests(unittest.TestCase):
         """--statusline must write the official statusLine shape (audit R3):
         one shell `command` string, NO args field."""
         from dw_core.migrate import run_init
+
         template = REPO / "template"
         if not (template / ".claude" / "dw").is_dir():
             self.skipTest("template not built")
         import tempfile
+
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / ".claude").mkdir(parents=True)
@@ -76,11 +98,24 @@ class ManifestTests(unittest.TestCase):
 
     def test_skill_frontmatter_names_match_dirs(self):
         skills = REPO / "src" / "skills"
-        expected = {"dw-requirement-analysis", "dw-technical-design", "dw-etl",
-                    "dw-self-test", "dw-data-comparison", "dw-sr",
-                    "dw-performance-optimization", "dw-dqc", "dw-bootstrap",
-                    "dw-contract", "dw-check", "dw-next", "dw-review",
-                    "dw-backfill", "dw-sql-reference"}
+        expected = {
+            "dw-requirement-analysis",
+            "dw-technical-design",
+            "dw-etl",
+            "dw-self-test",
+            "dw-data-comparison",
+            "dw-sr",
+            "dw-performance-optimization",
+            "dw-dqc",
+            "dw-bootstrap",
+            "dw-contract",
+            "dw-check",
+            "dw-next",
+            "dw-review",
+            "dw-backfill",
+            "dw-sql-reference",
+            "dw-run",
+        }
         found = {p.name for p in skills.iterdir() if p.is_dir()}
         self.assertEqual(found, expected)
         for skill_dir in sorted(skills.iterdir()):
@@ -93,69 +128,84 @@ class ManifestTests(unittest.TestCase):
     def test_agents_flat_and_no_permission_mode(self):
         agents = REPO / "src" / "agents"
         files = sorted(p.name for p in agents.glob("*.md"))
-        self.assertEqual(files, ["data-comparator.md", "data-quality-checker.md",
-                                 "dw-explorer.md", "sql-validator.md"])
+        self.assertEqual(
+            files,
+            ["data-comparator.md", "data-quality-checker.md", "dw-explorer.md", "sql-validator.md"],
+        )
         for path in agents.glob("*.md"):
             text = path.read_text(encoding="utf-8")
             self.assertNotIn("permissionMode", text)
             self.assertIn("model: inherit", text)
 
     def test_build_check_clean(self):
-        proc = subprocess.run([sys.executable, str(REPO / "scripts" / "build.py"), "--check"],
-                              capture_output=True, text=True, timeout=120)
+        proc = subprocess.run(
+            [sys.executable, str(REPO / "scripts" / "build.py"), "--check"],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
     def test_doc_test_counts_match_reality(self):
         """Anti-drift: every '<N> 个测试 / <N> tests' in README/CHANGELOG must
         equal the actual number of collected test methods (audit P2)."""
         import re as _re
+
         actual = 0
         for path in sorted((REPO / "tests").glob("test_*.py")):
             actual += len(_re.findall(r"^\s*def test_", path.read_text(encoding="utf-8"), _re.M))
         pattern = _re.compile(r"(\d+)\s*(?:个测试|个测试全绿|tests\b)")
         for doc in (REPO / "README.md", REPO / "CHANGELOG.md"):
             text = doc.read_text(encoding="utf-8")
+            if doc.name == "CHANGELOG.md":
+                text = text.split("## 2.0.1 ", 1)[0]  # Keep historic release facts intact.
             found = [int(m.group(1)) for m in pattern.finditer(text)]
             self.assertTrue(found, f"{doc.name}: no test-count claims found")
             for number in found:
-                self.assertEqual(number, actual,
-                                 f"{doc.name} claims {number} tests, reality is {actual}")
+                self.assertEqual(
+                    number, actual, f"{doc.name} claims {number} tests, reality is {actual}"
+                )
 
 
 class MigrationTests(unittest.TestCase):
     def _v1_project(self, root: Path):
         (root / ".claude" / "skills" / "my-custom-skill").mkdir(parents=True)
         (root / ".claude" / "skills" / "my-custom-skill" / "SKILL.md").write_text(
-            "---\nname: my-custom-skill\ndescription: mine\n---\nmine\n", encoding="utf-8")
+            "---\nname: my-custom-skill\ndescription: mine\n---\nmine\n", encoding="utf-8"
+        )
         (root / ".claude" / "rules").mkdir(parents=True)
         (root / ".claude" / "rules" / "my-team.md").write_text("my rule\n", encoding="utf-8")
         (root / ".claude" / "hooks").mkdir(parents=True)
         (root / ".claude" / "hooks" / "validate_sql.py").write_text("print('v1')\n", encoding="utf-8")
         (root / "CLAUDE.md").write_text("# 当前迭代状态\n\n- 表：db.t\n", encoding="utf-8")
-        (root / ".claude" / "settings.json").write_text(json.dumps(V1_SETTINGS, indent=2),
-                                                        encoding="utf-8")
+        (root / ".claude" / "settings.json").write_text(
+            json.dumps(V1_SETTINGS, indent=2), encoding="utf-8"
+        )
 
     def test_migration_idempotent_and_preserves_user_content(self):
         template = REPO / "template"
         if not (template / ".claude" / "dw").is_dir():
             self.skipTest("template not built")
         from dw_core.migrate import run_init
-        v1_hashes = json.loads((REPO / "src" / "scaffold" / "v1_hashes.json").read_text(encoding="utf-8"))
+
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._v1_project(root)
             first = run_init(root, template, "python", "odps")
+            self.assertFalse(first.conflicts, first.conflicts)
             second = run_init(root, template, "python", "odps")
             settings = json.loads((root / ".claude" / "settings.json").read_text(encoding="utf-8"))
             raw = json.dumps(settings)
-            for v1_cmd in ("python .claude/hooks/validate_sql.py",
-                           "python .claude/hooks/block_dangerous_ddl.py",
-                           "python .claude/hooks/inject_context.py"):
+            for v1_cmd in (
+                "python .claude/hooks/validate_sql.py",
+                "python .claude/hooks/block_dangerous_ddl.py",
+                "python .claude/hooks/inject_context.py",
+            ):
                 self.assertNotIn(v1_cmd, raw)
             self.assertEqual(raw.count("guard_shell.py"), 1)
             self.assertEqual(raw.count("validate_post.py"), 1)
-            self.assertIn("statusLine", settings)          # user statusbar kept
-            self.assertIn("permissions", settings)         # user permissions kept
+            self.assertIn("statusLine", settings)  # user statusbar kept
+            self.assertIn("permissions", settings)  # user permissions kept
             self.assertTrue((root / ".claude" / "skills" / "my-custom-skill" / "SKILL.md").is_file())
             self.assertTrue((root / ".claude" / "rules" / "my-team.md").is_file())
             self.assertTrue((root / "AGENTS.md").is_file())
@@ -169,6 +219,7 @@ class MigrationTests(unittest.TestCase):
         if not (template / ".claude" / "dw").is_dir():
             self.skipTest("template not built")
         from dw_core.migrate import run_init
+
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._v1_project(root)

@@ -1,4 +1,5 @@
 """Regression cases that exercise installed artifacts and release boundaries."""
+
 from __future__ import annotations
 
 import json
@@ -24,25 +25,40 @@ class ReleasePathsTests(unittest.TestCase):
             (work / "migration.sql").write_text("DROP TABLE db.t;", encoding="utf-8")
             env = {**os.environ, "CLAUDE_PROJECT_DIR": str(root), "DW_HARNESS_PROD": "1"}
             for command, tool in [
-                ('odpscmd -e "INSERT OVERWRITE TABLE db.t PARTITION (partition_dt=\'20260401\') SELECT 1"',
-                 "Bash"),
+                (
+                    "odpscmd -e \"INSERT OVERWRITE TABLE db.t PARTITION (partition_dt='20260401') SELECT 1\"",
+                    "Bash",
+                ),
                 ('cd "." && odpscmd --file="migration.sql"', "Bash"),
-                ('& "C:\\\\Program Files\\\\MaxCompute\\\\odpscmd.exe" -e "DROP TABLE db.t;"', "PowerShell"),
+                (
+                    '& "C:\\\\Program Files\\\\MaxCompute\\\\odpscmd.exe" -e "DROP TABLE db.t;"',
+                    "PowerShell",
+                ),
                 ('odpscmd -e "UPDATE db.t SET amount = (SELECT x FROM s WHERE id=1)"', "Bash"),
             ]:
                 with self.subTest(command=command):
-                    proc = subprocess.run([sys.executable, str(hook)], cwd=root, env=env, text=True,
-                                          capture_output=True, timeout=15, input=json.dumps({
-                                              "cwd": str(work), "tool_name": tool,
-                                              "tool_input": {"command": command}}))
+                    proc = subprocess.run(
+                        [sys.executable, str(hook)],
+                        cwd=root,
+                        env=env,
+                        text=True,
+                        capture_output=True,
+                        timeout=15,
+                        input=json.dumps(
+                            {"cwd": str(work), "tool_name": tool, "tool_input": {"command": command}}
+                        ),
+                    )
                     self.assertEqual(proc.returncode, 0, proc.stderr)
-                    self.assertEqual(json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecision"],
-                                     "deny")
+                    self.assertEqual(
+                        json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecision"], "deny"
+                    )
 
     def test_installed_mcp_registration_and_project_boundary(self):
-        from dw_core.migrate import run_init
-        from dw_core.mcp_selftest import mcp_selftest
         import runpy
+
+        from dw_core.mcp_selftest import mcp_selftest
+        from dw_core.migrate import run_init
+
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             project = root / "project"
@@ -57,7 +73,7 @@ class ReleasePathsTests(unittest.TestCase):
             mcp = runpy.run_path(str(script))
             outside = root / "outside.json"
             outside.write_text('{"schema":"dw-check/1"}', encoding="utf-8")
-            with patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(project)}):
+            with patch.object(os, "environ", {**os.environ, "CLAUDE_PROJECT_DIR": str(project)}):
                 with self.assertRaisesRegex(ValueError, "outside the project"):
                     mcp["_tool_get_check_report"]({"path": str(outside)})
                 with self.assertRaisesRegex(ValueError, "outside the project"):
@@ -68,12 +84,13 @@ class ReleasePathsTests(unittest.TestCase):
 
     def test_init_without_template_core_copies_installed_core(self):
         import shutil
+
         from dw_core.migrate import run_init
+
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             template = root / "template"
-            shutil.copytree(REPO / "template", template,
-                            ignore=shutil.ignore_patterns("dw_core"))
+            shutil.copytree(REPO / "template", template, ignore=shutil.ignore_patterns("dw_core"))
             self.assertFalse((template / ".claude" / "dw_core").exists())
             project = root / "project"
             report = run_init(project, template, sys.executable, "")
@@ -90,7 +107,8 @@ class ReleasePathsTests(unittest.TestCase):
             changed = (REPO / "examples/demo/contract_changed.json").read_text(encoding="utf-8")
 
             def git(*args):
-                subprocess.run(["git", *args], cwd=root, capture_output=True, check=True)
+                proc = subprocess.run(["git", *args], cwd=root, capture_output=True)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
 
             git("init", "-q")
             git("config", "user.name", "dw")
@@ -102,28 +120,35 @@ class ReleasePathsTests(unittest.TestCase):
             git("commit", "-qm", "baseline")
             a.write_text(a.read_text(encoding="utf-8") + "\n", encoding="utf-8")
             b.write_text(changed.replace("db_a.dws_trade_order_di", "db_a.second"), encoding="utf-8")
-            proc = run_cli(["check", "--changed", "--base-ref", "HEAD", "--out-json", "report.json"], root)
+            proc = run_cli(
+                ["check", "--changed", "--base-ref", "HEAD", "--out-json", "report.json"], root
+            )
             self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
             report = json.loads((root / "report.json").read_text(encoding="utf-8"))
             tables = {item["table"]: item for item in report["reports"]}
             self.assertEqual(set(tables), {"db_a.first", "db_a.second"})
-            self.assertIn({"contract-diff": "fail"}, [
-                {i["name"]: i["status"]} for i in tables["db_a.second"]["items"]])
+            self.assertIn(
+                {"contract-diff": "fail"},
+                [{i["name"]: i["status"]} for i in tables["db_a.second"]["items"]],
+            )
 
     def test_maxcompute_dbapi_binds_partition_and_limit(self):
         from dw_core.reconcile import MaxComputeAdapter
+
         dbapi = Mock()
         cursor = dbapi.connect.return_value.cursor.return_value
         cursor.fetchmany.return_value = [("A001", 123), ("A002", 456)]
-        adapter = MaxComputeAdapter({"table": "proj.t", "partition": "20261115"},
-                                    ["id"], ["amount"])
-        with patch.dict(sys.modules, {"odps": SimpleNamespace(dbapi=dbapi)}), patch.object(
-                adapter, "_connect") as odps:
+        adapter = MaxComputeAdapter({"table": "proj.t", "partition": "20261115"}, ["id"], ["amount"])
+        with (
+            patch.dict(sys.modules, {"odps": SimpleNamespace(dbapi=dbapi)}),
+            patch.object(adapter, "_connect") as odps,
+        ):
             rows, truncated = adapter.fetch(1)
         self.assertEqual(rows, [{"id": "A001", "amount": 123}])
         self.assertTrue(truncated)
         self.assertEqual(cursor.execute.call_args.args[1], ("20261115", 2))
         self.assertIn("= ? LIMIT ?", cursor.execute.call_args.args[0])
-        self.assertIn(chr(96) + "proj" + chr(96) + "." + chr(96) + "t" + chr(96),
-                      cursor.execute.call_args.args[0])
+        self.assertIn(
+            chr(96) + "proj" + chr(96) + "." + chr(96) + "t" + chr(96), cursor.execute.call_args.args[0]
+        )
         dbapi.connect.assert_called_once_with(odps.return_value)

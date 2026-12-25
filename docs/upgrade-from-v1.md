@@ -1,5 +1,7 @@
 # dw-harness v1 到 v2 升级说明
 
+> 本页保留 v1 到 v2 的历史迁移说明。当前版本请从 [V3 升级指南](upgrade-from-v2.md) 开始。
+
 [English version](upgrade-from-v1.en.md)
 
 本文面向已经在项目里使用 v1 模板的团队。v2 保留 OneData 八步流程、MaxCompute → StarRocks 主线、4 个 subagent、23 项自测和 9 类 DQC。变化集中在安装方式、目录结构、命令命名、Hook 行为和验收方式。

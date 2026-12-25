@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """SessionEnd adapter: short handoff note for the next session."""
+
 from __future__ import annotations
 
 import sys
@@ -14,6 +15,7 @@ def main() -> int:
     read_payload()
     try:
         from dw_core.state import infer_step, load_state
+
         root = project_root()
         state = load_state(root)
         progress = infer_step(root)

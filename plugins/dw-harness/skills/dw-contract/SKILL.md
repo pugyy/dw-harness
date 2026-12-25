@@ -4,8 +4,10 @@ description: >
   表契约操作：校验、编译、与基线 diff、记录破坏性变更的迁移决定。
   适用于新增/修改字段口径、金额单位变更、与基线比对时。
 argument-hint: "[contract.json 路径] [--baseline 基线]"
-allowed-tools: Read, Write, Edit, Bash(dw contract:*)
+allowed-tools: Read, Write, Edit, Bash(dw contract validate:*), Bash(dw contract diff:*)
 ---
+
+本版本命令入口为 `python "${CLAUDE_SKILL_DIR}/../../runner/dw.py"`。下文的 `dw` 均为这个入口的简写。
 
 # dw-contract：契约四件套
 
@@ -28,6 +30,8 @@ dw contract decide contracts/contract.json --baseline baseline.json \
 
 删列 / 类型收窄 / 金额单位或币种变化 / 键 / 粒度 / 分区变化 = breaking。
 `dw check` 会要求对应迁移决定（from_hash → to_hash 绑定），没有就 FAIL。
+
+仅在真实审批已完成且用户要求记录时执行 `decide`。审批人和原因不得由模型编造。
 
 ## 经典案例
 
