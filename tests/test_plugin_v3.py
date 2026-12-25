@@ -57,8 +57,24 @@ class PluginTests(unittest.TestCase):
         self.assertFalse((self.root / ".claude/hooks/guard_shell.py").exists())
         self.assertTrue((self.root / "AGENTS.md").is_file())
         self.script(launcher, "mcp", "--selftest")
-        self.script(launcher, "demo", "--case", "swap", "--out", "orders", code=1)
-        self.assertTrue((self.root / "orders/.claude/dw/check_report.html").is_file())
+        # Check both translations against the same known arguments. Never execute
+        # arbitrary shell commands extracted from the README.
+        commands = ["git clone https://github.com/pugyy/dw-harness.git", "cd dw-harness"]
+        for code, args in enumerate(
+            (("demo", "--out", "orders-review"), ("demo", "--case", "swap", "--out", "orders-swap"))
+        ):
+            commands.append(" ".join(["python", launcher.relative_to(REPO).as_posix(), *args]))
+            self.script(launcher, *args, code=code)
+            folder = self.root / args[-1] / ".claude/dw"
+            self.assertTrue((folder / "check_report.html").is_file())
+            report = read_json(folder / "check_report.json")
+            self.assertEqual(report["exit_code"], code)
+            self.assertEqual(report["overall"], ("pass", "fail")[code])
+        readme = (REPO / "README.md").read_text(encoding="utf-8")
+        chinese, heading, english = readme.partition("## English\n")
+        self.assertTrue(heading)
+        for section in (chinese, english):
+            self.assertIn("\n".join(commands), section)
 
     def test_independent_statusline_bootstrap_from_plugin(self):
         launcher = PLUGIN / "runner/dw.py"

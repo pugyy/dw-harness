@@ -18,9 +18,19 @@ Thumbs.db
 # Logs
 *.log
 
-# Environment
+# Local credentials and environment settings
 .env
-.env.local
+.env.*
+!.env.example
+!.env.sample
+.pypirc
+.netrc
+*.pem
+*.key
+*.p12
+*.pfx
+/.claude.json
+/.mcp.json
 
 # Python
 __pycache__/

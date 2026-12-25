@@ -41,7 +41,7 @@ dw-harness 用于 **MaxCompute → StarRocks** 数仓交付。你可以在 Claud
 
 ### 两分钟跑通
 
-以下命令使用 GitHub 源码。已有源码时跳过前两行。JSON、CSV、SQLite 和报告使用 Python 标准库，无需模型或数据库账号。
+准备好 Python 3.9 或更高版本。已有 V3 源码时跳过前两行。JSON、CSV、SQLite 和报告使用 Python 标准库，无需模型或数据库账号。
 
 ```sh
 git clone https://github.com/pugyy/dw-harness.git
@@ -50,7 +50,7 @@ python plugins/dw-harness/runner/dw.py demo --out orders-review
 python plugins/dw-harness/runner/dw.py demo --case swap --out orders-swap
 ```
 
-第一条返回 `0`，第二条预期返回 `1`。打开 `orders-swap/.claude/dw/check_report.html`，展开 `mart.orders`。报告展示 3 个匹配键、2 处金额差异、合计差额 0，以及下游 `ads.daily_gmv` 的单独结果。演示只使用新目录或空目录。
+正常样例返回 `0`。`--case swap` 故意互换金额，预期返回 `1`。打开 `orders-swap/.claude/dw/check_report.html`，展开 `mart.orders`。报告展示 3 个匹配键、2 处金额差异、合计差额 0，以及下游 `ads.daily_gmv` 的单独结果。演示只使用新目录或空目录。
 
 ### 直接装进 Claude Code
 
@@ -130,11 +130,13 @@ The bundled example swaps the amounts on orders A and B. The shop total remains 
 Use Python 3.9 or later. Skip the first two lines if you already have a 3.0.0 checkout. The bundled runner needs no pip packages, model access or database credentials for the example.
 
 ```sh
+git clone https://github.com/pugyy/dw-harness.git
+cd dw-harness
 python plugins/dw-harness/runner/dw.py demo --out orders-review
 python plugins/dw-harness/runner/dw.py demo --case swap --out orders-swap
 ```
 
-Expect exit `0` and `1` respectively. Open `orders-swap/.claude/dw/check_report.html` to see the matched keys, difference counts, totals and downstream result. Both commands require a new or empty output directory.
+The clean demo exits `0`. The `--case swap` demo intentionally fails with exit `1`. Open `orders-swap/.claude/dw/check_report.html` to see the matched keys, difference counts, totals and downstream result. Both commands require a new or empty output directory.
 
 ### Install in Claude Code
 

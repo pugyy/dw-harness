@@ -11,7 +11,20 @@ recursive-include mcp *.py
 recursive-include tests *.py
 recursive-include docs *.md
 include docs/review.png
-recursive-include examples/demo *.md *.json *.csv *.sql *.py
+# Ignore stale paths retained by an older editable install. Only ship demo inputs.
+prune template
+prune plugins
+prune examples
+include examples/demo/bad_select_t_star.sql examples/demo/drop_script.sql
+include examples/demo/insert_orders.sql examples/demo/tricky_ok.sql
+include examples/demo/contract.json examples/demo/contract_changed.json
+include examples/demo/harness.json examples/demo/policy_exceptions_expired.json
+include examples/demo/csv/dup_keys.csv examples/demo/csv/new_swap.csv examples/demo/csv/old.csv
+include examples/demo/csv/tolerance_edge.csv examples/demo/csv/zero_null.csv
+include examples/demo/v1_project/CLAUDE.md examples/demo/v1_project/.claude/settings.json
+include examples/demo/v1_project/.claude/hooks/validate_sql.py
+include examples/demo/v1_project/.claude/rules/my-team.md
+include examples/demo/v1_project/.claude/skills/my-custom-skill/SKILL.md
 recursive-include contracts/schema *.json
-prune examples/demo/report
+global-exclude .env .env.* .pypirc .netrc *.pem *.key *.p12 *.pfx .mcp.json .claude.json settings.local.json
 global-exclude __pycache__ *.py[cod] *.bak-* .DS_Store .publish.lock check_report.* guard_log.jsonl
