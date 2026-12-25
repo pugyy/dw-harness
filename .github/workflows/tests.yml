@@ -79,6 +79,6 @@ jobs:
           npm install -g @anthropic-ai/claude-code@2.1.358
           claude plugin validate .
           claude plugin validate ./plugins/dw-harness
-          claude plugin marketplace add .
+          claude plugin marketplace add "$GITHUB_WORKSPACE"
           claude plugin install dw-harness@dw-harness
           python scripts/check_plugin_live.py ./plugins/dw-harness

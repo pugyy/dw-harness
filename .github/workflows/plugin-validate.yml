@@ -40,7 +40,7 @@ jobs:
 
       - name: Validate plugin and Marketplace manifests
         run: |
-          claude plugin marketplace add .
+          claude plugin marketplace add "$GITHUB_WORKSPACE"
           claude plugin validate .
           claude plugin validate ./plugins/dw-harness
 
